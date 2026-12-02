@@ -3912,8 +3912,9 @@
   }
 
   /* The input of `to` that takes a wire coming into `from`'s input `fromSlot`: the one with the same role (the
-     prompt to the prompt, whatever each calls it), else the same name, else the first of a fitting type that is
-     no prompt. `taken` (index → 1) skips inputs already given a wire */
+     prompt to the prompt, whatever each calls it), else the same name (its last part: an API node's
+     model.images.image_1 is another one's images.image_1), else the first of a fitting type that is no prompt.
+     `taken` (index → 1) skips inputs already given a wire */
   function swapInSlot(from, fromSlot, to, taken, fits) {
     var src = (from && from.inputs && from.inputs[fromSlot]) || null, ins = (to && to.inputs) || [];
     if (!src) return -1;
@@ -3925,6 +3926,7 @@
       return hit;
     }
     ins.forEach(function (d, j) { if (hit < 0 && free(j) && d.name === src.name && fits(src.type, d.type)) hit = j; });
+    ins.forEach(function (d, j) { if (hit < 0 && free(j) && wLeaf(d.name) === wLeaf(src.name) && fits(src.type, d.type)) hit = j; });
     ins.forEach(function (d, j) { if (hit < 0 && free(j) && !slotPromptRole(to, d) && fits(src.type, d.type)) hit = j; });
     return hit;
   }
@@ -3948,7 +3950,6 @@
   function carryWidgets(fromNode, toNode) {
     if (!fromNode || !toNode) return 0;
     var src = (fromNode.widgets || []);
-    var dst = (toNode.widgets || []);
     var count = 0;
     var aliases = {
       seed: ['seed', 'noise_seed'],
@@ -3958,7 +3959,7 @@
     };
     /* the prompt goes to the prompt, and only there, whatever each node calls it */
     var srcPos = promptWidget(fromNode), srcNeg = promptWidget(fromNode, true);
-    var dstPos = promptWidget(toNode), dstNeg = promptWidget(toNode, true);
+    var dstPos = null, dstNeg = null;
     /* newer API nodes nest their settings under a model picker (model.prompt, model.resolution…):
        a setting matches by its own name, whatever group it sits in */
     var leaf = wLeaf;
@@ -3978,7 +3979,7 @@
       }
       return null;
     }
-    dst.forEach(function (dw) {
+    function carryOne(dw) {
       if (!dw || !dw.name) return;
       var sw = dw === dstPos ? srcPos : (dw === dstNeg ? srcNeg : findSrc(dw.name));
       if (!sw || sw.value === undefined) return;
@@ -3991,7 +3992,20 @@
         if (dw.callback) dw.callback(sw.value, null, toNode);
         count++;
       } catch (e) {}
+    }
+    /* A setting others hang from goes first: the model picker, when model.prompt and model.size are there.
+       Writing it rebuilds what hangs from it (two Qwen Image nodes share qwen-image-3.0, and the prompt went into
+       a widget that was gone a moment later), so the rest, the prompt too, is looked up after it, among the
+       widgets the node has by then */
+    var heads = {};
+    (toNode.widgets || []).forEach(function (w) {
+      var parts = String((w && w.name) || '').split('.');
+      for (var p = 1; p < parts.length; p++) heads[parts.slice(0, p).join('.')] = 1;
     });
+    (toNode.widgets || []).slice().forEach(function (dw) { if (dw && heads[dw.name]) carryOne(dw); });
+    dstPos = promptWidget(toNode);
+    dstNeg = promptWidget(toNode, true);
+    (toNode.widgets || []).slice().forEach(function (dw) { if (dw && !heads[dw.name]) carryOne(dw); });
     return count;
   }
 
@@ -4353,57 +4367,111 @@
       setStatus('error', 'Could not create node: ' + type);
       return null;
     }
-    if (node.color) made.color = node.color;
-    if (node.bgcolor) made.bgcolor = node.bgcolor;
-    var carried = carryWidgets(node, made);
-    /* a prompt with nowhere to go: the new node (a subgraph that promoted none) has no prompt of its own */
-    var oldPrompt = promptWidget(node), promptLeft = !!(oldPrompt && !promptWidget(made)
-      && (String(oldPrompt.value || '').trim() || (node.inputs || []).some(function (i) { return i.link != null && slotPromptRole(node, i) === 'pos'; })));
+    var oldName = node.title || node.type, newName = made.title || made.type;
+    var carried = 0, promptLeft = false, want = 0, got = 0, outWant = 0, outGot = 0;
+    /* a wire counts once it is there: the input holds a link that starts where it should */
+    function wiredTo(n, slot, fromId) {
+      var ip = n && n.inputs && n.inputs[slot];
+      var nl = ip && ip.link != null ? linkById(g, ip.link) : null;
+      return !!(nl && (fromId == null || nl.origin_id === fromId));
+    }
+    try {
+      if (node.color) made.color = node.color;
+      if (node.bgcolor) made.bgcolor = node.bgcolor;
+      carried = carryWidgets(node, made);
+      /* a prompt with nowhere to go: the new node (a subgraph that promoted none) has no prompt of its own */
+      var oldPrompt = promptWidget(node);
+      promptLeft = !!(oldPrompt && !promptWidget(made)
+        && (String(oldPrompt.value || '').trim() || (node.inputs || []).some(function (i) { return i.link != null && slotPromptRole(node, i) === 'pos'; })));
 
-    /* Reconnect inputs: the prompt's wire to the prompt, the rest by name, then by type */
-    var taken = {};
-    (node.inputs || []).forEach(function (inp, i) {
-      if (!inp || inp.link == null) return;
-      var l = linkById(g, inp.link);
-      if (!l) return;
-      var orig = g.getNodeById ? g.getNodeById(l.origin_id) : null;
-      if (!orig) return;
-      var targetIdx = swapInSlot(node, i, made, taken);
-      if (targetIdx >= 0) {
+      /* Reconnect inputs: the prompt's wire to the prompt, the rest by name, then by type */
+      var taken = {};
+      (node.inputs || []).forEach(function (inp, i) {
+        if (!inp || inp.link == null) return;
+        var l = linkById(g, inp.link);
+        var orig = l && g.getNodeById ? g.getNodeById(l.origin_id) : null;
+        if (!orig) return;
+        want++;
+        var targetIdx = swapInSlot(node, i, made, taken);
+        if (targetIdx < 0) return;
         taken[targetIdx] = 1;
         try { orig.connect(l.origin_slot, made, targetIdx); } catch (e) {}
-      }
-    });
-
-    /* Reconnect outputs */
-    var oldOuts = node.outputs || [];
-    var newOuts = made.outputs || [];
-    oldOuts.forEach(function (out) {
-      var links = (out && out.links) ? out.links.slice() : [];
-      if (!links.length) return;
-      var srcIdx = -1;
-      for (var j = 0; j < newOuts.length; j++) {
-        if (typeFits(newOuts[j].type, out.type)) { srcIdx = j; break; }
-      }
-      if (srcIdx < 0 && newOuts.length) srcIdx = 0;
-      if (srcIdx < 0) return;
-      links.forEach(function (lid) {
-        var l = linkById(g, lid);
-        if (!l) return;
-        var tgt = g.getNodeById ? g.getNodeById(l.target_id) : null;
-        if (tgt) {
-          try { made.connect(srcIdx, tgt, l.target_slot); } catch (e) {}
-        }
+        if (wiredTo(made, targetIdx, orig.id)) got++;
       });
-    });
 
-    try { g.remove(node); } catch (e) {}
+      /* Reconnect outputs */
+      var newOuts = made.outputs || [];
+      (node.outputs || []).forEach(function (out) {
+        var links = (out && out.links) ? out.links.slice() : [];
+        if (!links.length) return;
+        var srcIdx = -1;
+        for (var j = 0; j < newOuts.length; j++) {
+          if (typeFits(newOuts[j].type, out.type)) { srcIdx = j; break; }
+        }
+        if (srcIdx < 0 && newOuts.length) srcIdx = 0;
+        links.forEach(function (lid) {
+          var l = linkById(g, lid);
+          var tgt = l && g.getNodeById ? g.getNodeById(l.target_id) : null;
+          if (!tgt) return;
+          want++;
+          outWant++;
+          var tSlot = l.target_slot;
+          if (srcIdx >= 0) { try { made.connect(srcIdx, tgt, tSlot); } catch (e) {} }
+          if (wiredTo(tgt, tSlot, made.id)) { got++; outGot++; }
+        });
+      });
+    } catch (err) {
+      /* stopped halfway: the new node goes again and the old one stays (a wire it lost is back with Ctrl+Z) */
+      hbTakeOut(g, made);
+      setStatus('error', '⇄ Could not swap to ' + newName + ': ' + msgOf(err) + ' · ' + oldName + ' stays');
+      try { console.error('[Hotbox] swap to ' + type + ' failed', err); } catch (e) {}
+      return null;
+    }
+
+    /* the old node fed something and the new one could feed none of it: the new node goes again, and the old one
+       stays as it was (its own wires were never moved). A wire into it that finds no slot only gets said */
+    if (outWant && !outGot) {
+      hbTakeOut(g, made);
+      setStatus('error', '⇄ ' + newName + ' cannot feed what ' + oldName + ' fed: ' + oldName + ' stays');
+      return null;
+    }
+
+    hbTakeOut(g, node);
+    if (hbInGraph(g, node)) {
+      setStatus('error', '⇄ ' + newName + ' is in, but ' + oldName + ' could not be taken out');
+      return made;
+    }
     try { if (c && c.selectNodes) c.selectNodes([made]); } catch (e) {}
     try { g.setDirtyCanvas(true, true); } catch (e) {}
-    setStatus(promptLeft ? 'error' : 'ok', '⇄ Swapped to ' + (made.title || made.type)
+    var lost = want - got;
+    setStatus(promptLeft || lost ? 'error' : 'ok', '⇄ Swapped to ' + newName
       + (carried ? ' (' + carried + (carried === 1 ? ' setting' : ' settings') + ' carried)' : '')
-      + (promptLeft ? ' · it shows no prompt to carry yours into' : ''));
+      + (promptLeft ? ' · it shows no prompt to carry yours into' : '')
+      + (lost ? ' · ' + lost + (lost === 1 ? ' wire had' : ' wires had') + ' no matching slot' : ''));
     return made;
+  }
+
+  function hbInGraph(g, n) {
+    try { return !!(g && n && g.getNodeById(n.id) === n); } catch (e) { return false; }
+  }
+
+  function hbTakeOut(g, n) {
+    try { if (hbInGraph(g, n)) g.remove(n); } catch (e) {}
+  }
+
+  /* Is `type` one of the models `node` swaps to (same kind: an image model to image ones)? */
+  function hbSwapsTo(node, type) {
+    try {
+      return swapMates(node, genOut(node), true).some(function (m) { return m.type === type; });
+    } catch (e) { return false; }
+  }
+
+  /* A press on a dock or a drawer runs after a fetch: what goes wrong there is said, not swallowed */
+  function hbRunFailed(what) {
+    return function (err) {
+      setStatus('error', what + ' failed: ' + msgOf(err));
+      try { console.error('[Hotbox] ' + what + ' failed', err); } catch (e) {}
+    };
   }
 
   /* Swap the model on the node under the hotbox and on every other selected node of the same type, in one go:
@@ -10362,10 +10430,10 @@
         cls: isAdd ? 'shb-btn-pri' : 'shb-swapi',
         run: function () {
           hbReady(mType).then(function () {
-            if (isPair) hbAdded(addModelPair(sel, mType), u);
-            else if (isAdd) hbAdded(addModel(node, mType), u);
+            if (isPair) hbOneStep(function () { hbAdded(addModelPair(sel, mType), u); });
+            else if (isAdd) hbOneStep(function () { hbAdded(addModel(node, mType), u); });
             else swapSelected(node, mType);
-          });
+          }).catch(hbRunFailed(isAdd ? 'Add' : 'Swap'));
         }
       };
     }
@@ -10373,6 +10441,18 @@
     if (u.indexOf('node:') === 0) {
       var nType = u.slice(5);
       if (!hbAllBtns() && (hbSameNode(nType, node) || isDeprecatedType(nType))) return null;
+      /* On a swap bar, a model that was put there as a node (the button editor's search finds it both ways, and
+         All Nodes drags it in as one) swaps like the model it is: an API node's dock never adds a second model
+         beside the first. It keeps its own uid, so it is edited and removed as it was placed. A pin on the
+         bottom bar still adds */
+      if (bar === 'add' && !isAdd && node && hbSwapsTo(node, nType)) {
+        var asModel = resolveBarItem('model:' + nType, node, loose, bar);
+        if (asModel) {
+          asModel.uid = u;
+          if (customLbl) asModel.label = customLbl;
+        }
+        return asModel;
+      }
       var nDef = (SRV.types && SRV.types[nType]) || null;
       var subName = '';
       if (nType.indexOf('subgraph:') === 0) subName = subNamed(nType);
@@ -10406,8 +10486,8 @@
         cls: 'shb-btn-pri',
         run: function () {
           hbReady(nType).then(function () {
-            hbAdded(isPair ? addModelPair(sel, nType) : addModel(node, nType), u);
-          });
+            hbOneStep(function () { hbAdded(isPair ? addModelPair(sel, nType) : addModel(node, nType), u); });
+          }).catch(hbRunFailed('Add'));
         }
       };
     }
@@ -14839,10 +14919,10 @@
         var sel = selNodes();
         hbClose();
         hbReady(mType).then(function () {
-          if (sel.length >= 2 && ndAdds(n)) hbAdded(addModelPair(sel, mType), 'model:' + mType);
-          else if (ndAdds(n)) hbAdded(addModel(n, mType), 'model:' + mType);
+          if (sel.length >= 2 && ndAdds(n)) hbOneStep(function () { hbAdded(addModelPair(sel, mType), 'model:' + mType); });
+          else if (ndAdds(n)) hbOneStep(function () { hbAdded(addModel(n, mType), 'model:' + mType); });
           else swapSelected(n, mType);
-        });
+        }).catch(hbRunFailed(ndAdds(n) ? 'Add' : 'Swap'));
         return;
       }
 
