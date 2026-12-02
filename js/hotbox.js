@@ -54,6 +54,7 @@
     useReplicate: true,     /* Replicate: copies of the selection, each with its own letter */
     useGetWf: true,         /* Get Workflow: the workflow that made a picture, a clip or EXR frames */
     usePromptHistory: true, /* Prompt History: the prompts you ran, back with Up in an empty prompt box */
+    useHold: true,          /* 8n+1 Hold: an OCIO Read's sequence held on its last frame up to 8n+1 frames (LTX, Seedance) */
     lupaSize: 1,
     lupaBox: 1,
     lupaWH: '',
@@ -970,6 +971,8 @@
     rrSrc: '<rect x="2" y="7" width="7" height="10" rx="1.5"/><path d="M21 12h-9"/><path d="m15 9-3 3 3 3"/>',
     rrNext: '<rect x="15" y="7" width="7" height="10" rx="1.5"/><path d="M3 12h9"/><path d="m9 9 3 3-3 3"/>',
     rrStraight: '<circle cx="4.5" cy="15" r="2"/><circle cx="19.5" cy="15" r="2"/><path d="M6.5 15h11"/><path d="M5 9c3-4 5 0 7 0s4-4 7 0" stroke-dasharray="2 2.5"/>',
+    /* 8n+1 Hold: frames, the last one repeated */
+    hold: '<rect x="2" y="6" width="5" height="12" rx="1"/><rect x="9.5" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="5" height="12" rx="1" stroke-dasharray="2 2"/>',
     scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
     set: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/>',
     seed: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
@@ -5479,6 +5482,332 @@
     return true;
   }
 
+  /* ---------------------------------------------------------------------
+   * 8n+1 HOLD. Video models such as LTX and Seedance want 8n+1 frames (9, 17, 25… 49, 57…). On the selected OCIO
+   * Reads of a sequence the end_frame goes up to the next 8n+1 and edge_mode to hold, so the last real frame
+   * repeats; pressed on Reads that all hold already, it puts them back to their real end. It is the studio panel's
+   * [LTX 8n+1] / [Seedance 8n+1] press (actHold in its Scene Manager, 9.247) and writes what that one writes, so the
+   * panel's chip and its Build read a hold made here as their own:
+   *  - the Read keeps its real end in properties._n2c_hold = { end, n }: once it holds, it cannot tell;
+   *  - the OCIO Writes under it write only the real frames: last_frame = source_start + n - 1, with their own
+   *    _n2c_hold = { was, set }, which takes them back. A Write set to another last frame by hand stays;
+   *  - an LTX subgraph below it (ltx in its title or its definition's name) gets the new count in its Frame Range
+   *    Limit, found by its label;
+   *  - a Seedance below it (its model widget names one; else seedance in its type, title or subgraph name, never an
+   *    OCIO Read or Write or a Save) renders its own seconds: the Writes under it are left alone, and a hold longer
+   *    than the reference video it takes (15.1 s, 30.1 s on 2.5) is not made;
+   *  - a movie cannot hold (the pack stops at its last frame), and a count that is 8n+1 already is left as it is.
+   * Taking the hold off leaves edge_mode as it is, as the panel does. One Ctrl+Z takes a press back.
+   * --------------------------------------------------------------------- */
+  var HOLD_LTX_RX = /ltx/i;
+  var HOLD_LIMIT_RX = /frame.?range.?limit/i;
+  var HOLD_MOVIE_RX = /\.(mp4|mov|mkv|webm|avi|mxf|m4v)\b/i;
+  var HOLD_SD_MAX = 15.1, HOLD_SD25_MAX = 30.1;
+
+  function holdRule(n) { return n > 0 && (n - 1) % 8 === 0; }
+  function holdNext(n) { return n <= 1 ? 1 : n + (8 - (n - 1) % 8) % 8; }
+
+  function holdType(node) { return String((node && (node.type || node.comfyClass)) || ''); }
+  function holdIsRead(node) { return holdType(node) === 'OCIORead'; }
+  function holdIsWrite(node) { return holdType(node) === 'OCIOWrite'; }
+
+  /* a widget of the node by its name, in any case */
+  function holdW(node, name) {
+    var k = String(name || '').toLowerCase(), ws = (node && node.widgets) || [];
+    for (var i = 0; i < ws.length; i++) if (ws[i] && String(ws[i].name || '').toLowerCase() === k) return ws[i];
+    return null;
+  }
+
+  /* the same, or a value kept by name on a node the frontend has not drawn */
+  function holdOn(node, name) {
+    var w = holdW(node, name);
+    if (w) return w;
+    try {
+      var wv = node && node.widgets_values;
+      if (wv && !Array.isArray(wv) && typeof wv === 'object' && Object.prototype.hasOwnProperty.call(wv, name)) {
+        return { name: name, get value() { return wv[name]; }, set value(v) { wv[name] = v; } };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function holdVal(node, name, dflt) {
+    var w = holdW(node, name);
+    return (w && w.value !== undefined && w.value !== null) ? w.value : dflt;
+  }
+
+  /* one widget of an OCIO node. A combo refuses a value it does not offer; fire runs the widget's own callback,
+     the pack reacting to it */
+  function holdSet(node, name, v, fire) {
+    var w = holdW(node, name);
+    if (!w) return false;
+    var vs = w.options && w.options.values;
+    if (typeof vs === 'function') { try { vs = vs(w); } catch (e) { vs = null; } }
+    if (vs && typeof vs.indexOf === 'function' && vs.length && typeof v === 'string' && vs.indexOf(v) < 0) return false;
+    try { w.value = v; } catch (e) { return false; }
+    if (fire && w.callback) { try { w.callback(v, null, node); } catch (e) {} }
+    return true;
+  }
+
+  function holdSubName(node) {
+    try { return String((node.subgraph && node.subgraph.name) || ''); } catch (e) { return ''; }
+  }
+
+  /* an LTX subgraph: ltx in its title or its definition's name (a node whose class says ltx is not one) */
+  function holdIsLtx(node) {
+    if (!node) return false;
+    var sub = false;
+    try { sub = !!(node.subgraph || (node.isSubgraphNode && node.isSubgraphNode())); } catch (e) { sub = false; }
+    return sub && HOLD_LTX_RX.test(String(node.title || '') + ' ' + holdSubName(node));
+  }
+
+  function holdModel(node) {
+    var w = holdOn(node, 'model');
+    return String((w && w.value) || '');
+  }
+
+  /* a Seedance, by what it offers and never by its class name */
+  function holdIsSd(node) {
+    if (!node) return false;
+    if (/seedance/i.test(holdModel(node))) return true;
+    var ty = holdType(node);
+    /* a Read or a Write whose title mentions it is not the model */
+    if (holdIsRead(node) || holdIsWrite(node) || /Save|Preview|Write|Combine/i.test(ty)) return false;
+    return /seedance/i.test(ty + ' ' + String(node.title || '') + ' ' + holdSubName(node));
+  }
+
+  /* the seconds of reference video a Seedance takes: 30.1 on a 2.5, else 15.1 */
+  function holdSdMax(sd) {
+    return /2\.5/.test(holdModel(sd)) ? HOLD_SD25_MAX : HOLD_SD_MAX;
+  }
+
+  /* the nodes below `read` that `is` picks, nearest first, up to 8 wires down */
+  function holdBelow(g, read, is) {
+    var out = [];
+    if (!g || !read || !g.getNodeById) return out;
+    var seen = {}, lvl = [read];
+    seen[read.id] = 1;
+    for (var d = 0; d < 8 && lvl.length; d++) {
+      var next = [];
+      lvl.forEach(function (n) {
+        (n.outputs || []).forEach(function (o) {
+          ((o && o.links) || []).forEach(function (lid) {
+            var l = linkById(g, lid), t = l ? g.getNodeById(l.target_id) : null;
+            if (!t || seen[t.id]) return;
+            seen[t.id] = 1;
+            if (is(t)) out.push(t);
+            next.push(t);
+          });
+        });
+      });
+      lvl = next;
+    }
+    return out;
+  }
+
+  /* whose rule a Read follows: 'LTX' (an LTX subgraph below it), else 'Seedance', else '' */
+  function holdWho(g, read) {
+    try { if (holdBelow(g, read, holdIsLtx).length) return 'LTX'; } catch (e) {}
+    try { if (holdBelow(g, read, holdIsSd).length) return 'Seedance'; } catch (e) {}
+    return '';
+  }
+
+  /* the Frame Range Limit of an LTX subgraph, by its label (a promoted widget is named after its inner socket) */
+  function holdLimitW(node) {
+    var ins = (node && node.inputs) || [];
+    for (var i = 0; i < ins.length; i++) {
+      var s = ins[i];
+      if (!s || !s.widget || !s.widget.name) continue;
+      if (HOLD_LIMIT_RX.test(String(s.label || s.localized_name || s.name))) {
+        var w = holdOn(node, s.widget.name);
+        if (w) return w;
+      }
+    }
+    var ws = (node && node.widgets) || [];
+    for (var k = 0; k < ws.length; k++) if (ws[k] && HOLD_LIMIT_RX.test(String(ws[k].label || ws[k].name || ''))) return ws[k];
+    return null;
+  }
+
+  /* every LTX subgraph below `read` reads `n` frames: how many changed */
+  function holdLimits(g, read, n) {
+    var did = 0;
+    holdBelow(g, read, holdIsLtx).forEach(function (t) {
+      var w = holdLimitW(t);
+      if (!w || +w.value === n) return;
+      try {
+        w.value = n;
+        if (w.callback) { try { w.callback(n); } catch (e) {} }
+        did++;
+      } catch (e) {}
+    });
+    return did;
+  }
+
+  /* what an OCIO Read of a sequence reads and how much of it is held: { a, b, n, real, nReal, held, fps, clip },
+     or null. clip: a movie, which cannot hold (the pack stops at its last frame) */
+  function holdInfo(node) {
+    if (!holdIsRead(node)) return null;
+    var fm = String(holdVal(node, 'frame_mode', ''));
+    if (fm === 'single') return null;
+    var clip = fm === 'video' || HOLD_MOVIE_RX.test(String(holdVal(node, 'source', '')));
+    var q = node._ocioSeq;
+    var a = parseInt(holdVal(node, 'start_frame', 0), 10) || 0;
+    var b = parseInt(holdVal(node, 'end_frame', 0), 10) || 0;
+    if (!(a > 0) && q && q.start != null) a = q.start | 0;
+    if (!(b > 0) && q && q.end != null) b = q.end | 0;
+    if (!(a > 0 && b >= a)) return null;
+    var mk = node.properties && node.properties._n2c_hold;
+    var real = (mk && +mk.end >= a && +mk.end <= b) ? +mk.end : b;
+    var fps = parseFloat(holdVal(node, 'fps', 0)) || 0;
+    if (!(fps > 0)) {
+      var m = /@\s*(\d+(?:\.\d+)?)\s*fps/i.exec(String(node.title || ''));
+      fps = (m && parseFloat(m[1])) || 24;
+    }
+    return { a: a, b: b, n: b - a + 1, real: real, nReal: real - a + 1, held: b - real, fps: fps, clip: clip };
+  }
+
+  /* the title the Build writes, `[50 f 1001-1050 @ 24 fps = 2.08 s, …]`, told the new count. Any other stays */
+  function holdTitle(node, h, n, held) {
+    var t = String(node.title || '');
+    var rx = /\[\d+ f \d+-\d+(?: \(\d+ \+ \d+ held\))?/;
+    if (!rx.test(t)) return;
+    t = t.replace(rx, '[' + n + ' f ' + h.a + '-' + (h.a + n - 1) + (held ? ' (' + (n - held) + ' + ' + held + ' held)' : ''));
+    t = t.replace(/= [\d.]+ s/, '= ' + (n / h.fps).toFixed(2) + ' s');
+    try { node.title = t; } catch (e) {}
+  }
+
+  /* the OCIO Writes under `read` write only its real frames while it holds, and go back to what they had when the
+     hold goes. Not past a Seedance while holding (going back still finds a Write an older hold had cut) */
+  function holdWrites(g, read, nReal, holding) {
+    if (!g) return 0;
+    var seen = {}, out = 0;
+    (function walk(n, depth) {
+      if (!n || seen[n.id] || depth > 12) return;
+      seen[n.id] = 1;
+      if (holding && n !== read && holdIsSd(n)) return;
+      if (n !== read && holdIsWrite(n)) {
+        var mk = n.properties && n.properties._n2c_hold;
+        var cur = parseInt(holdVal(n, 'last_frame', 0), 10) || 0;
+        var base = parseInt(holdVal(n, 'source_start', 0), 10) || 1;
+        var want = base + nReal - 1;
+        if (holding) {
+          if (cur !== 0 && !(mk && cur === mk.set)) return;
+          if (holdSet(n, 'last_frame', want)) {
+            n.properties = n.properties || {};
+            n.properties._n2c_hold = { was: mk ? mk.was : cur, set: want };
+            out++;
+          }
+        } else if (mk) {
+          if (cur === mk.set) holdSet(n, 'last_frame', mk.was);
+          try { delete n.properties._n2c_hold; } catch (e) {}
+          out++;
+        }
+        return;
+      }
+      (n.outputs || []).forEach(function (o) {
+        ((o && o.links) || []).forEach(function (lid) {
+          var lk = linkById(g, lid);
+          walk(lk && g.getNodeById ? g.getNodeById(lk.target_id) : null, depth + 1);
+        });
+      });
+    })(read, 0);
+    return out;
+  }
+
+  /* the OCIO Reads a press acts on: the selection, or the node under the hotbox when it is not in it */
+  function holdTargets(node) {
+    var list = selNodes();
+    if (node && list.indexOf(node) < 0) list = [node];
+    return list.filter(function (n) { return !!holdInfo(n); });
+  }
+
+  /* when the tool does nothing here: a short line saying when it does, or '' */
+  function holdWhy(node) {
+    var ts = holdTargets(node);
+    if (!ts.length) return 'works on an OCIO Read of a sequence: open the hotbox over one, or select them';
+    if (ts.every(function (n) { return holdInfo(n).clip; })) return 'a movie cannot hold (it stops at its last frame): bring it as an EXR sequence';
+    return '';
+  }
+
+  /* lit on a Read that holds */
+  function holdLit(node) {
+    var h = holdInfo(node);
+    return !!(h && h.held > 0);
+  }
+
+  function actHold(node) {
+    var all = holdTargets(node);
+    var clips = all.filter(function (n) { return holdInfo(n).clip; });
+    var rd = all.filter(function (n) { return !holdInfo(n).clip; });
+    if (!rd.length) {
+      setStatus('error', '8n+1 hold: ' + (clips.length
+        ? 'a movie cannot hold in the OCIO Read (it stops at its last frame) — bring it as an EXR sequence, or trim it to the 8n+1 below'
+        : 'select OCIO Reads of a sequence — a still has no frames to hold'));
+      return 0;
+    }
+    /* a toggle: Reads that all hold already go back to their real end */
+    var off = rd.every(function (n) { return holdInfo(n).held > 0; });
+    return hbOneStep(function () { return holdRun(rd, clips, off); });
+  }
+
+  function holdRun(rd, clips, off) {
+    var g = getGraph();
+    var did = 0, writes = 0, lims = 0, last = null, over = [], fine = [];
+    rd.forEach(function (n) {
+      var h = holdInfo(n);
+      if (!off && holdRule(h.n)) { fine.push(h.n); return; }
+      var want = off ? h.nReal : holdNext(h.nReal);
+      var end = h.a + want - 1, held = want - h.nReal;
+      var who = holdWho(g, n);
+      /* a Seedance's hold stops at the reference it takes: the API would refuse the job */
+      if (who === 'Seedance' && held > 0 && want > h.n) {
+        var sd = null;
+        try { sd = holdBelow(g, n, holdIsSd)[0] || null; } catch (e) { sd = null; }
+        if (want / h.fps > holdSdMax(sd)) {
+          over.push(want + ' f = ' + (want / h.fps).toFixed(2) + ' s');
+          return;
+        }
+      }
+      if (held > 0) holdSet(n, 'edge_mode', 'hold');
+      if (end !== h.b && !holdSet(n, 'end_frame', end, true)) return;
+      try {
+        n.properties = n.properties || {};
+        if (held > 0) n.properties._n2c_hold = { end: h.real, n: h.nReal };
+        else delete n.properties._n2c_hold;
+      } catch (e) {}
+      holdTitle(n, h, want, held);
+      try { writes += holdWrites(g, n, h.nReal, held > 0); } catch (e) {}
+      try { lims += holdLimits(g, n, want); } catch (e) {}
+      did++;
+      last = { n: want, held: held, real: h.nReal, fps: h.fps, who: who || 'LTX' };
+    });
+    try { if (g && g.setDirtyCanvas) g.setDirtyCanvas(true, true); } catch (e) {}
+    var overSay = over.length ? ' · not held: ' + over.join(', ') + ' would pass the reference video Seedance takes (15 s; 30 s on 2.5)' : '';
+    var fineSay = !fine.length ? '' : fine.length === 1 ? 'already 8n+1 (' + fine[0] + ' f), left as it is'
+      : fine.length + ' OCIO Reads already 8n+1, left as they are';
+    var clipSay = clips.length ? ' · ' + clips.length + ' movie' + (clips.length === 1 ? '' : 's') + ' left alone (a movie cannot hold)' : '';
+    if (!did || !last) {
+      if (fine.length && !over.length) setStatus('ok', '8n+1 hold: ' + fineSay + ' · nothing changed' + clipSay);
+      else setStatus('error', '8n+1 hold: ' + (overSay ? overSay.slice(3) : 'nothing changed') + (fineSay ? ' · ' + fineSay : '') + clipSay);
+      return 0;
+    }
+    var sdW = last.who === 'Seedance';
+    setStatus('ok', (did > 1 ? did + ' OCIO Reads: ' : '')
+      + (last.held
+        ? 'reads ' + last.n + ' f — ' + last.real + ' real + ' + last.held + ' held (the last frame repeated, '
+          + (last.held / last.fps).toFixed(2) + ' s) · 8n+1 for ' + last.who
+          + (sdW ? ' · the OCIO Writes under the Seedance are left alone (it renders its own seconds)' : '')
+        : 'hold removed — back to its ' + last.n + ' real frames'
+          + (holdRule(last.n) ? '' : sdW ? ' (not 8n+1)' : ' (not 8n+1: LTX drops the tail)'))
+      + (writes ? ' · ' + writes + ' OCIO Write' + (writes === 1 ? '' : 's')
+        + (last.held ? ' under it write only the ' + last.real + ' real frames' : ' back to their own last frame') : '')
+      + overSay
+      + (lims ? ' · Frame Range Limit → ' + last.n + ' on ' + lims + ' LTX subgraph' + (lims === 1 ? '' : 's') : '')
+      + (fineSay ? ' · ' + fineSay : '')
+      + clipSay);
+    return did;
+  }
+
   /* Reroute, Set & Get */
   function addReroute(node) {
     var made = hbCreate('Reroute', node);
@@ -9949,6 +10278,8 @@
       arrange:    { id: 'arrange',    icon: 'arrange',    label: 'Arrange',        kbd: '',  fn: function () { actArrange(node); } },
       copywf:     { id: 'copywf',     icon: 'copy',       label: 'Copy Workflow',  kbd: '',  fn: function () { actCopyWorkflow(); } },
       replicate:  { id: 'replicate',  icon: 'copy',       label: 'Replicate',      kbd: '',  fn: function () { actReplicate(node); } },
+      /* lit on an OCIO Read that holds: a press takes the hold off */
+      hold:       { id: 'hold',       icon: 'hold',       label: '8n+1 Hold',      kbd: '',  cls: holdLit(node) ? 'shb-btn-on' : '', fn: function () { actHold(node); } },
       render:     { id: 'render',     icon: 'play',       label: 'Render Selected', kbd: '⇧R', fn: function () { actRenderSelected(); } },
       stitch:     { id: 'stitch',     icon: 'stitch',     label: 'Super Stitch',   kbd: '',  fn: function () { actStitch(node); } },
       stitchupd:  { id: 'stitchupd',  icon: 'sync',       label: 'Update Stitch',  kbd: '',  fn: function () { actStitchUpdate(node); } },
@@ -10161,7 +10492,8 @@
     copywf: 'useCopyWf',
     replicate: 'useReplicate',
     wf: 'useGetWf',
-    phist: 'usePromptHistory'
+    phist: 'usePromptHistory',
+    hold: 'useHold'
   };
 
   function hbToolOn(tid) {
@@ -10245,6 +10577,10 @@
     } else if (k === 'get') {
       setNames().forEach(function (nm) { ids.push('get_' + nm); });
     } else {
+      /* an OCIO Read of a sequence (not a movie): 8n+1 Hold leads, since video models such as LTX and Seedance
+         want 8n+1 frames */
+      var hold0 = holdInfo(node);
+      if (hold0 && !hold0.clip) ids.push('hold');
       if (stFirst) ids.push('stitch');
       if (hasImg) {
         ids.push('crop', 'rsz', 'flip');
@@ -10284,6 +10620,7 @@
       if (tid === 'rrbus' && !rrSetGetTypes()) return 'needs KJNodes or Easy-Use, for Set / Get';
       if (tid === 'rrbus' && (!rrSource(rg, node) || !rrTargets(rg, node).length)) return 'works on a Reroute wired in and out';
     }
+    if (tid === 'hold') return holdWhy(node);
     if (!node && /^(prev|loadcanvas|bypass|mute|seedtoggle|rename|reroute|set|addget|setinh|stitch|stitchupd|stitchswap)$/.test(tid)) {
       return 'works on a node: open the hotbox over one';
     }
@@ -20325,7 +20662,9 @@
     { uid: 'tool:copywf', icon: 'copy', name: 'Copy Workflow', keys: 'click', desc: 'The whole workflow to the clipboard',
       tip: 'Copies the whole workflow, exactly as Export saves it, to the clipboard: paste it into a chat or a .json file, or press Ctrl+V on any ComfyUI canvas to open it there. Works from any node or from the bare canvas.' },
     { uid: 'tool:replicate', icon: 'copy', name: 'Replicate', keys: 'A → B, C…', desc: 'Copies of the selection, each with its own letter',
-      tip: 'Select a group (with its label) or any nodes and choose how many copies: they stack below or to the right, and each one moves the letter on (A → B, C, D…) in its group titles, labels, Set / Get names, texts and file names (Save Video, Save EXR, OCIO Read / Write, Crop_A_v → Crop_B_v). A file picked from a list moves on when that file is there (jacket_A.png → jacket_B.png). Every name that moves is listed first and can be switched off; numbers (IMAGE_1 → IMAGE_2) can be switched on. Wires coming in from outside stay plugged into the same nodes, and one Ctrl+Z takes all the copies back.' }
+      tip: 'Select a group (with its label) or any nodes and choose how many copies: they stack below or to the right, and each one moves the letter on (A → B, C, D…) in its group titles, labels, Set / Get names, texts and file names (Save Video, Save EXR, OCIO Read / Write, Crop_A_v → Crop_B_v). A file picked from a list moves on when that file is there (jacket_A.png → jacket_B.png). Every name that moves is listed first and can be switched off; numbers (IMAGE_1 → IMAGE_2) can be switched on. Wires coming in from outside stay plugged into the same nodes, and one Ctrl+Z takes all the copies back.' },
+    { uid: 'tool:hold', icon: 'hold', name: '8n+1 Hold', keys: 'OCIO Read', desc: 'Pad a sequence to 8n+1 frames by holding its last frame, for LTX and Seedance',
+      tip: 'On the selected OCIO Reads of a sequence (or the one under the hotbox): end_frame goes up to the next 8n+1 (9, 17, 25… 49, 57…) and edge_mode to hold, so the last real frame repeats, as video models such as LTX and Seedance want. The title the Build wrote follows ([57 f 1001-1057 (50 + 7 held) @ 24 fps = 2.38 s]) and the real end stays on the node, so the studio panel\'s 8n+1 chip reads the hold as its own. Under an LTX subgraph the OCIO Writes write only the real frames (a Write set to another last frame stays as it is) and its Frame Range Limit takes the new count; under a Seedance the Writes are left alone, and no hold goes past the reference video it takes (15 s; 30 s on 2.5). A movie cannot hold, and a count that is 8n+1 already is left as it is. Pressed on Reads that hold, it puts them back to their real frames. One Ctrl+Z takes a press back. It leads the context bar of an OCIO Read of a sequence.' }
   ];
 
   /* the built-in ones and your own, as the button editor lists them */
