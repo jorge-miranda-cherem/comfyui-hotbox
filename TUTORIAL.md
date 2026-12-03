@@ -173,7 +173,7 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 
 ## 15. Prompt History: the prompts you ran
 
-![Up in an empty prompt box brings back the prompts you ran; one changed and run is first now; the history button in the box's corner finds one by a word; in the Magnifier the history is on the right, all of it or only this workflow's](docs/tutorial/15-prompt-history.gif)
+![Up in an empty prompt box brings back the prompts you ran; one changed and run is first now; the history button in the box's corner finds one by a word; in the Magnifier the history is on the right, all of it or only this workflow's; the ring in a prompt's corner gives it a color and a name, Final, and its chip under All shows only those prompts](docs/tutorial/15-prompt-history.gif)
 
 1. Every run keeps the text of each prompt box it sends, newest first, in one list for all your prompt nodes.
 2. In an **empty** prompt box, <kbd>↑</kbd> brings back the last prompt; <kbd>↑</kbd> and <kbd>↓</kbd> go on to older and newer ones. Type, click or press any other key and it stays there to edit.
