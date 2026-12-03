@@ -2295,12 +2295,37 @@
       '.shb-ph-sc button.shb-on{background:#2e2e2e;color:#ffffff}',
       '.shb-ph-sc button:disabled{opacity:.4;cursor:default}',
       '.shb-ph-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 .45em .6em}',
-      '.shb-ph-row{display:flex;flex-direction:column;align-items:stretch;gap:.25em;width:100%;box-sizing:border-box;margin:0 0 2px;padding:.55em .65em;border:1px solid transparent;border-radius:6px;background:transparent;color:#c8c8c8;text-align:left;cursor:pointer;font:inherit}',
+      '.shb-ph-row{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:.25em;width:100%;box-sizing:border-box;margin:0 0 2px;padding:.55em .65em;border:1px solid transparent;border-radius:6px;background:transparent;color:#c8c8c8;text-align:left;cursor:pointer;font:inherit}',
       '.shb-ph-row:hover{background:#262626;color:#e2e2e2}',
       '.shb-ph-row.shb-ph-on{background:#262c38;border-color:#5c94f0;color:#ffffff}',
       '.shb-ph-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}',
-      '.shb-ph-a{font-size:.82em;color:#7a7a7a}',
+      '.shb-ph-a{font-size:.82em;color:#7a7a7a;padding-right:2em}',
       '.shb-ph-none{padding:.8em 1em;color:#7a7a7a;line-height:1.45}',
+      /* color tags: a strip on the row's left, the color's name before its age, a ring in its corner to set it */
+      '.shb-ph-tg{position:absolute;left:3px;top:.55em;bottom:.55em;width:3px;border-radius:2px;background:var(--shb-ph-tag)}',
+      '.shb-ph-nm{font-weight:600;color:var(--shb-ph-tag)}',
+      '.shb-ph-ring{position:absolute;right:.5em;bottom:.5em;width:1.05em;height:1.05em;box-sizing:border-box;border:1.5px solid #8a8a8a;border-radius:50%;opacity:0;cursor:pointer}',
+      '.shb-ph-row:hover .shb-ph-ring,.shb-ph-ring.shb-on{opacity:1}',
+      '.shb-ph-ring:hover{border-color:#e2e2e2;transform:scale(1.15)}',
+      '.shb-ph-tagged .shb-ph-ring{background:var(--shb-ph-tag);border-color:var(--shb-ph-tag)}',
+      '.shb-ph-chips{display:flex;flex-wrap:wrap;gap:.35em;margin:-.1em .8em .6em}',
+      '.shb-ph-chips[hidden]{display:none}',
+      '.shb-ph-chip{display:inline-flex;align-items:center;gap:.4em;max-width:100%;height:1.9em;box-sizing:border-box;padding:0 .65em;border:1px solid oklch(0.3 0.006 286);border-radius:999px;background:oklch(0.2 0.006 286);color:oklch(0.82 0.006 286);font:inherit;font-size:.85em;cursor:pointer}',
+      '.shb-ph-chip i{flex:none;width:.7em;height:.7em;border-radius:50%;background:var(--shb-ph-tag)}',
+      '.shb-ph-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.shb-ph-chip:hover{color:oklch(0.92 0.006 286);border-color:oklch(0.42 0.006 286)}',
+      '.shb-ph-chip.shb-on{background:oklch(0.27 0.006 286);border-color:var(--shb-ph-tag);color:#ffffff}',
+      '.shb-ph-chips.shb-ph-f .shb-ph-chip:not(.shb-on){opacity:.5}',
+      '.shb-ph-tp{position:fixed;z-index:20;display:flex;flex-direction:column;gap:.55em;padding:.55em .6em;background:oklch(0.25 0.006 286);border:1px solid oklch(0.36 0.006 286);border-radius:7px;box-shadow:0 8px 22px rgba(0,0,0,.5);color:oklch(0.88 0.006 286)}',
+      '.shb-ph-tp-s{display:flex;align-items:center;gap:.4em}',
+      '.shb-ph-sw{width:1.35em;height:1.35em;box-sizing:border-box;margin:0;padding:0;border:1.5px solid rgba(255,255,255,.18);border-radius:50%;cursor:pointer}',
+      '.shb-ph-sw:hover{transform:scale(1.12)}',
+      '.shb-ph-sw.shb-on{border-color:#ffffff;box-shadow:0 0 0 1.5px #5c94f0}',
+      '.shb-ph-sw-x{margin-left:.15em;border-color:oklch(0.5 0.006 286);background:linear-gradient(135deg,transparent 44%,oklch(0.68 0.006 286) 44%,oklch(0.68 0.006 286) 56%,transparent 56%)}',
+      '.shb-ph-tp-n{width:100%;height:2em;box-sizing:border-box;padding:0 .55em;border:1px solid oklch(0.4 0.006 286);border-radius:5px;background:oklch(0.2 0.006 286);color:oklch(0.92 0.006 286);font:inherit;font-size:.9em;outline:none}',
+      '.shb-ph-tp-n[hidden]{display:none}',
+      '.shb-ph-tp-n:focus{border-color:#5c94f0}',
+      '.shb-ph-tp-n::placeholder{color:oklch(0.55 0.006 286)}',
       /* a node's prompt box: its history button, and the history under it */
       '.shb-phb{position:fixed;z-index:2147482990;box-sizing:border-box;display:flex;align-items:center;justify-content:center;margin:0;padding:0;border:1px solid #3c3c3c;border-radius:6px;background:rgba(32,32,32,.92);color:#a0a0a0;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35)}',
       '.shb-phb svg{width:60%;height:60%}',
@@ -7824,20 +7849,77 @@
      queues it) adds the text of each prompt it sends; in the Magnifier, Up on the first line brings back the
      prompt before and Down on the last line the one after, then what you were writing. One list for every prompt
      node, kept in prompt_history.json beside hotbox.json (this browser keeps a copy, so it works without the file) */
-  var PH = { list: null, synced: false, timer: 0, wait: null };
+  var PH = { list: null, names: null, synced: false, timer: 0, wait: null };
   var PH_FILE = 'prompt_history.json', PH_KEY = 'hotbox_prompt_history', PH_MAX = 1000, PH_LONG = 20000;
+
+  /* Color tags: a prompt can carry one of six colors, put on it from its row in the history list, and each color
+     can have a short name ("Final", "Paint-out"), shown before the prompt's age and on the color's chip above the
+     list. The tag belongs to the text: every entry of that text carries it (`c`, the color, and `ct`, when it was
+     set, kept when the tag is taken off too), so the same text run again keeps its color, and of the file and this
+     browser's copy the latest change wins. The names go beside the prompts, each with when it was set */
+  var PH_TAGS = ['Red', 'Amber', 'Green', 'Sky', 'Purple', 'Pink'];
+  var PH_NAMES_KEY = 'hotbox_prompt_history_names', PH_NAME_MAX = 24;
 
   function phOn() { return S.usePromptHistory !== false; }
 
-  /* newest first, each text once for each workflow it ran from (`wf`, its file), the longest ones left out */
+  function phTagOk(c) { return PH_TAGS.indexOf(c) >= 0 ? c : ''; }
+
+  /* a color's dot, as the Hotbox swatches have it */
+  function phTagHex(c) {
+    for (var i = 1; c && i < HB_SWATCHES.length; i++) if (HB_SWATCHES[i].name === c) return HB_SWATCHES[i].dot;
+    return '';
+  }
+
+  /* the colors' names, { Red: { n: 'Rain', at: … } }: of the two copies, each color's newest */
+  function phNamesClean(a, b) {
+    var out = {};
+    [a, b].forEach(function (m) {
+      if (!m || typeof m !== 'object') return;
+      PH_TAGS.forEach(function (c) {
+        var v = m[c];
+        if (!v || typeof v !== 'object') return;
+        var at = +v.at || 0;
+        if (!out[c] || at > out[c].at) out[c] = { n: String(v.n || '').slice(0, PH_NAME_MAX), at: at };
+      });
+    });
+    return out;
+  }
+
+  function phNames() {
+    if (!PH.names) {
+      var loc = null;
+      try { loc = JSON.parse(localStorage.getItem(PH_NAMES_KEY) || 'null'); } catch (e) { loc = null; }
+      PH.names = phNamesClean(loc);
+    }
+    return PH.names;
+  }
+
+  function phTagName(c) {
+    var v = c && phNames()[c];
+    return (v && v.n) || '';
+  }
+
+  /* what a tag is called: its name, else its color */
+  function phTagWord(c) { return phTagName(c) || c || ''; }
+
+  /* newest first, each text once for each workflow it ran from (`wf`, its file), the longest ones left out; each
+     entry of a text carries the tag set on it last */
   function phClean(arr) {
-    var seen = {}, out = [];
+    var seen = {}, out = [], tag = {};
     (Array.isArray(arr) ? arr : []).forEach(function (e) {
       var t = (e && typeof e.t === 'string') ? e.t : '';
       if (!t.trim() || t.length > PH_LONG) return;
       var o = { t: t, at: +e.at || 0 };
       if (e.wf) o.wf = String(e.wf);
       out.push(o);
+      var ct = +e.ct || (phTagOk(e.c) ? 1 : 0), g = tag['$' + t];
+      if (ct && (!g || ct > g.ct)) tag['$' + t] = { c: phTagOk(e.c), ct: ct };
+    });
+    out.forEach(function (o) {
+      var g = tag['$' + o.t];
+      if (!g) return;
+      if (g.c) o.c = g.c;
+      o.ct = g.ct;
     });
     out.sort(function (a, b) { return b.at - a.at; });
     return out.filter(function (e) {
@@ -7878,6 +7960,7 @@
 
   function phKeepLocal() {
     try { localStorage.setItem(PH_KEY, JSON.stringify(PH.list || [])); } catch (e) {}
+    try { if (PH.names) localStorage.setItem(PH_NAMES_KEY, JSON.stringify(PH.names)); } catch (e) {}
   }
 
   /* this browser's copy */
@@ -7898,6 +7981,7 @@
     var p = cfgRead(PH_FILE).catch(function () { return null; }).then(function (j) {
       var got = (j && Array.isArray(j.prompts)) ? j.prompts : [];
       PH.list = phClean(got.concat(PH.list || []));
+      PH.names = phNamesClean(j && j.names, phNames());
       phKeepLocal();
       return PH.list;
     });
@@ -7933,9 +8017,42 @@
       /* before the preferences file is found the copy here holds it, and the next run writes it */
       if (!CFG.ready) return;
       phSync().then(function (list) {
-        return cfgPut(PH_FILE, { hotbox_prompt_history: 1, saved_at: new Date().toISOString(), prompts: list });
+        return cfgPut(PH_FILE, { hotbox_prompt_history: 1, saved_at: new Date().toISOString(), prompts: list, names: phNames() });
       }).catch(function () {});
     }, 1200);
+  }
+
+  /* the tag on the text `t` ('' when it has none) */
+  function phTagOf(t) {
+    var l = phList();
+    for (var i = 0; i < l.length; i++) if (l[i].t === t) return l[i].c || '';
+    return '';
+  }
+
+  /* puts color `c` on the text `t`; '' takes the tag off */
+  function phTag(t, c) {
+    c = phTagOk(c);
+    var now = Date.now(), n = 0;
+    var list = phList().map(function (e) {
+      if (e.t !== t) return e;
+      n++;
+      var o = { t: e.t, at: e.at };
+      if (e.wf) o.wf = e.wf;
+      if (c) o.c = c;
+      o.ct = now;
+      return o;
+    });
+    if (!n) return;
+    PH.list = phClean(list);
+    phSave();
+  }
+
+  function phSetName(c, name) {
+    c = phTagOk(c);
+    name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, PH_NAME_MAX);
+    if (!c || phTagName(c) === name) return;
+    phNames()[c] = { n: name, at: Date.now() };
+    phSave();
   }
 
   function phAdd(texts) {
@@ -8044,7 +8161,8 @@
       st.i = n;
       put(n < 0 ? st.draft : st.list[n].t);
       if (n < 0) { tell(''); return; }
-      tell('Prompt ' + (n + 1) + ' of ' + st.list.length + ' \u00b7 ' + phAgo(st.list[n].at) + ' \u00b7 \u2191 older \u2193 newer');
+      var c = st.list[n].c;
+      tell('Prompt ' + (n + 1) + ' of ' + st.list.length + ' \u00b7 ' + (c ? phTagWord(c) + ' \u00b7 ' : '') + phAgo(st.list[n].at) + ' \u00b7 \u2191 older \u2193 newer');
     }
     function begin() {
       if (st.i >= 0) return;
@@ -8121,7 +8239,7 @@
 
   /* The history button of a node's prompt box: one small button in the top-right corner of the box the pointer is
      on, or the one you are writing in, following it as the canvas moves; a click opens the prompts under it */
-  var PHB = { btn: null, ta: null, pop: null, over: false, overBtn: false, raf: 0, seen: 0 };
+  var PHB = { btn: null, ta: null, pop: null, panel: null, over: false, overBtn: false, raf: 0, seen: 0 };
 
   function phbPx(ta) {
     var fs = 12;
@@ -8189,6 +8307,7 @@
   function phbClose() {
     var pop = PHB.pop;
     PHB.pop = null;
+    PHB.panel = null;
     if (PHB.btn) PHB.btn.classList.remove('shb-on');
     try { if (pop) pop.remove(); } catch (e) {}
     document.removeEventListener('pointerdown', phbOutside, true);
@@ -8205,6 +8324,7 @@
     if (e.key !== 'Escape' || !PHB.pop) return;
     e.preventDefault();
     e.stopPropagation();
+    if (PHB.panel && PHB.panel.closeTag()) return;
     var ta = PHB.ta;
     phbClose();
     try { if (ta) ta.focus(); } catch (err) {}
@@ -8228,6 +8348,7 @@
     pop.appendChild(panel.el);
     document.body.appendChild(pop);
     PHB.pop = pop;
+    PHB.panel = panel;
     PHB.btn.classList.add('shb-on');
     panel.draw();
     var W = window.innerWidth || 1600, H = window.innerHeight || 900;
@@ -8270,7 +8391,9 @@
      a click puts that prompt in, and the arrows go on from it. Beside the Magnifier's text it sits on the right,
      folded into a narrow strip with one click (kept for the next time); `opts.pop` makes it the box under a node's
      history button instead (`close`, `picked`, `px` its font size). Its + (on the strip too) keeps the prompt in the
-     box without a run; `opts.note(text)` says so (else the status line) */
+     box without a run; `opts.note(text)` says so (else the status line). A ring in a row's corner (or a right-click
+     on the row) opens six colors and a field to name the color; the colors in use show as chips under All, and a
+     chip cuts the list down to its prompts, until it is clicked again (the arrows still go through them all) */
   function phPanel(walker, ta, opts) {
     opts = opts || {};
     var side = document.createElement('div');
@@ -8286,9 +8409,12 @@
         '<input class="shb-ph-q" type="text" spellcheck="false" autocomplete="off" placeholder="Find a prompt">' +
         '<div class="shb-ph-sc"><button type="button" data-sc="all" title="Every prompt you ran">All</button>' +
           '<button type="button" data-sc="wf"></button></div>' +
+        '<div class="shb-ph-chips" hidden></div>' +
         '<div class="shb-ph-list"></div>' +
       '</div>';
     var q = side.querySelector('.shb-ph-q'), listEl = side.querySelector('.shb-ph-list'), shown = [], later = false;
+    /* the color the list is cut down to ('' every prompt), and the colors open on a row ({ el, t, c, at }) */
+    var chipsEl = side.querySelector('.shb-ph-chips'), tagF = '', tp = null;
     function mark() {
       var cur = ta.value, top = phView()[0];
       Array.prototype.forEach.call(listEl.querySelectorAll('[data-ph]'), function (r) {
@@ -8322,14 +8448,30 @@
     }
     function draw() {
       var all = phView(), scope = phScopeKey(), ql = q.value.trim().toLowerCase();
-      shown = ql ? all.filter(function (e) { return e.t.toLowerCase().indexOf(ql) >= 0; }) : all;
+      /* the colors in use here, each a chip; a word in Find finds a color's name too */
+      var used = PH_TAGS.filter(function (c) { return all.some(function (e) { return e.c === c; }); });
+      if (used.indexOf(tagF) < 0) tagF = '';
+      shown = all.filter(function (e) {
+        return (!tagF || e.c === tagF) && (!ql || e.t.toLowerCase().indexOf(ql) >= 0 || phTagName(e.c).toLowerCase().indexOf(ql) >= 0);
+      });
       drawScope();
+      chipsEl.hidden = !used.length;
+      chipsEl.classList.toggle('shb-ph-f', !!tagF);
+      chipsEl.innerHTML = used.map(function (c) {
+        var on = c === tagF, w = phTagWord(c);
+        return '<button type="button" class="shb-ph-chip' + (on ? ' shb-on' : '') + '" data-phf="' + c + '" style="--shb-ph-tag:' + phTagHex(c) + '" title="' +
+          esc(on ? 'Every prompt again' : 'Only the ' + w + ' prompts') + '"><i></i><span>' + esc(w) + '</span></button>';
+      }).join('');
       Array.prototype.forEach.call(side.querySelectorAll('.shb-ph-n'), function (n) { n.textContent = all.length ? String(all.length) : ''; });
       listEl.innerHTML = shown.length ? shown.map(function (e, i) {
         /* in All, each prompt says which workflow it ran from */
         var from = (!scope && e.wf) ? ' \u00b7 ' + phWfLabel(e.wf) : '';
-        return '<button type="button" class="shb-ph-row" data-ph="' + i + '" title="' + esc(e.t.length > 900 ? e.t.slice(0, 900) + '\u2026' : e.t) + '">' +
-          '<span class="shb-ph-t">' + esc(e.t.slice(0, 400)) + '</span><span class="shb-ph-a">' + esc(phAgo(e.at) + from) + '</span></button>';
+        var hex = phTagHex(e.c), nm = phTagName(e.c);
+        return '<button type="button" class="shb-ph-row' + (hex ? ' shb-ph-tagged' : '') + '" data-ph="' + i + '"' + (hex ? ' style="--shb-ph-tag:' + hex + '"' : '') +
+          ' title="' + esc(e.t.length > 900 ? e.t.slice(0, 900) + '\u2026' : e.t) + '">' + (hex ? '<i class="shb-ph-tg"></i>' : '') +
+          '<span class="shb-ph-t">' + esc(e.t.slice(0, 400)) + '</span><span class="shb-ph-a">' +
+          (nm ? '<b class="shb-ph-nm">' + esc(nm) + '</b> \u00b7 ' : '') + esc(phAgo(e.at) + from) + '</span>' +
+          '<span class="shb-ph-ring' + (tp && tp.t === e.t ? ' shb-on' : '') + '" data-phtag title="' + esc(e.c ? 'Tag: ' + phTagWord(e.c) : 'Color tag') + '"></span></button>';
       }).join('') : '<div class="shb-ph-none">' + (ql ? 'No prompt has \u201c' + esc(q.value.trim()) + '\u201d'
         : (scope ? 'No prompts from ' + esc(phWfLabel(scope)) + ' yet. Each run keeps the prompts it sends; All has the others.'
           : 'No prompts yet. Each run keeps the prompts it sends, newest first.')) + '</div>';
@@ -8341,7 +8483,95 @@
       walker.pick(t);
       if (opts.picked) opts.picked();
     }
+    /* The colors of one prompt: a small box under its ring (over it near the bottom). A color is put on at once,
+       and then the field under them names that color, for every prompt that has it; Enter, Esc or a click
+       elsewhere closes it. Says whether it was open */
+    function tagClose(back) {
+      if (!tp) return false;
+      var p = tp;
+      tp = null;
+      try { p.el.remove(); } catch (e) {}
+      document.removeEventListener('pointerdown', tagOutside, true);
+      Array.prototype.forEach.call(listEl.querySelectorAll('.shb-ph-ring.shb-on'), function (r) { r.classList.remove('shb-on'); });
+      if (back) { try { ta.focus(); } catch (e) {} }
+      return true;
+    }
+    function tagOutside(e) {
+      var t = e.target;
+      if (!tp) return;
+      if (side.isConnected && (tp.el.contains(t) || (t.closest && t.closest('[data-phtag]')))) return;
+      tagClose(false);
+    }
+    function tagPlace() {
+      if (!tp) return;
+      /* its row may have moved (the chips came or went): it follows the ring, while the row is in the list */
+      for (var i = 0; i < shown.length; i++) {
+        if (shown[i].t !== tp.t) continue;
+        var g = listEl.querySelector('[data-ph="' + i + '"] .shb-ph-ring');
+        if (g) tp.at = g.getBoundingClientRect();
+        break;
+      }
+      var r = tp.at, m = tp.el.getBoundingClientRect();
+      var W = window.innerWidth || 1600, H = window.innerHeight || 900;
+      /* under the ring, or over it where it would hang below the list */
+      var x = Math.min(r.right + 4, W - 6) - m.width, y = r.bottom + 5;
+      if (y + m.height > Math.min(H - 6, side.getBoundingClientRect().bottom - 4)) y = r.top - 5 - m.height;
+      tp.el.style.left = Math.round(Math.max(6, x)) + 'px';
+      tp.el.style.top = Math.round(Math.max(6, y)) + 'px';
+    }
+    function tagPaint() {
+      if (!tp) return;
+      var c = phTagOf(tp.t), n = tp.el.querySelector('.shb-ph-tp-n');
+      Array.prototype.forEach.call(tp.el.querySelectorAll('[data-phc]'), function (b) {
+        b.classList.toggle('shb-on', !!c && b.getAttribute('data-phc') === c);
+      });
+      n.hidden = !c;
+      if (c && c !== tp.c) {
+        n.value = phTagName(c);
+        n.placeholder = 'Name ' + c + '…';
+        n.title = 'Every ' + c + ' prompt shows this name';
+      }
+      tp.c = c;
+      tagPlace();
+    }
+    function tagOpen(t, ring) {
+      tagClose(false);
+      var el = document.createElement('div');
+      el.className = 'shb-ph-tp';
+      el.innerHTML = '<div class="shb-ph-tp-s">' + PH_TAGS.map(function (c) {
+        return '<button type="button" class="shb-ph-sw" data-phc="' + c + '" style="background:' + phTagHex(c) + '" title="' + c + '"></button>';
+      }).join('') + '<button type="button" class="shb-ph-sw shb-ph-sw-x" data-phc="" title="No tag"></button></div>' +
+        '<input class="shb-ph-tp-n" type="text" spellcheck="false" autocomplete="off" maxlength="' + PH_NAME_MAX + '" hidden>';
+      side.appendChild(el);
+      tp = { el: el, t: t, c: null, at: ring.getBoundingClientRect() };
+      ring.classList.add('shb-on');
+      var n = el.querySelector('.shb-ph-tp-n');
+      el.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('[data-phc]');
+        if (!b || !tp) return;
+        var c = b.getAttribute('data-phc');
+        phTag(tp.t, c);
+        draw();
+        if (!c) { tagClose(true); return; }
+        tagPaint();
+        try { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } catch (err) {}
+      });
+      n.addEventListener('input', function () {
+        if (!tp || !tp.c) return;
+        phSetName(tp.c, n.value);
+        draw();
+        tagPlace();
+      });
+      n.addEventListener('keydown', function (e) {
+        e.stopPropagation();
+        if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); tagClose(true); }
+      });
+      tagPaint();
+      document.addEventListener('pointerdown', tagOutside, true);
+      try { el.animate([{ opacity: 0, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }], { duration: 110, easing: 'ease-out' }); } catch (e) {}
+    }
     function setOpen(on) {
+      tagClose(false);
       side.classList.toggle('shb-ph-shut', !on);
       S.lupaHist = !!on;
       save();
@@ -8360,20 +8590,50 @@
       if (!b || b.disabled) return;
       var sc = b.getAttribute('data-sc') === 'wf' ? 'wf' : 'all';
       if (S.phScope !== sc) { S.phScope = sc; save(); }
+      tagClose(false);
       draw();
+      try { ta.focus(); } catch (err) {}
+    });
+    /* a color's chip: only its prompts, and again for all of them (not kept: the next time shows every prompt) */
+    chipsEl.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-phf]');
+      if (!b) return;
+      var c = b.getAttribute('data-phf');
+      tagF = tagF === c ? '' : c;
+      tagClose(false);
+      draw();
+      listEl.scrollTop = 0;
       try { ta.focus(); } catch (err) {}
     });
     side.querySelector('.shb-ph-x').onclick = function () { if (opts.pop) { if (opts.close) opts.close(); } else setOpen(false); };
     listEl.addEventListener('click', function (e) {
       var r = e.target.closest && e.target.closest('[data-ph]');
       var en = r && shown[+r.getAttribute('data-ph')];
-      if (en) pick(en.t);
+      if (!en) return;
+      var g = e.target.closest('[data-phtag]');
+      if (g) {
+        if (tp && tp.t === en.t) tagClose(false); else tagOpen(en.t, g);
+        return;
+      }
+      tagClose(false);
+      pick(en.t);
     });
-    q.addEventListener('input', draw);
+    /* a right-click on a prompt opens its colors too */
+    listEl.addEventListener('contextmenu', function (e) {
+      var r = e.target.closest && e.target.closest('[data-ph]');
+      var en = r && shown[+r.getAttribute('data-ph')];
+      if (!en) return;
+      e.preventDefault();
+      e.stopPropagation();
+      tagOpen(en.t, r.querySelector('[data-phtag]') || r);
+    });
+    listEl.addEventListener('scroll', function () { tagClose(false); });
+    q.addEventListener('input', function () { tagClose(false); draw(); });
     q.addEventListener('keydown', function (e) {
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (tagClose(false)) return;
         if (q.value) { q.value = ''; draw(); } else if (opts.pop) { if (opts.close) opts.close(); } else { try { ta.focus(); } catch (err) {} }
       } else if (e.key === 'Enter') {
         e.preventDefault();
@@ -8389,7 +8649,9 @@
       el: side,
       draw: draw,
       mark: mark,
-      size: function () { side.style.fontSize = (opts.px || phPanelPx()) + 'px'; }
+      size: function () { side.style.fontSize = (opts.px || phPanelPx()) + 'px'; },
+      /* Esc: the colors close first (true when they were open) */
+      closeTag: function () { return tagClose(true); }
     };
   }
 
@@ -8459,9 +8721,13 @@
       return;
     }
     var cur = String(w.value || '');
+    /* tagged prompts show their color as a dot (the others an empty one, so the lines start together) */
+    var dots = list.some(function (e) { return e.c; });
     var it = { type: 'menu', search: true, placeholder: 'Find in ' + list.length + (list.length === 1 ? ' prompt\u2026' : ' prompts\u2026'),
       items: list.map(function (e) {
-        return { label: phLine(e.t), hint: phAgo(e.at), find: e.t, active: e.t === cur,
+        var nm = phTagName(e.c);
+        return { label: phLine(e.t), hint: (nm ? nm + ' \u00b7 ' : '') + phAgo(e.at), find: e.t, active: e.t === cur,
+          color: dots ? (phTagHex(e.c) || 'transparent') : '',
           title: e.t.length > 900 ? e.t.slice(0, 900) + '\u2026' : e.t,
           run: function () {
             phPutWidget(node, w, e.t);
@@ -8649,7 +8915,11 @@
     ta.oninput = function () { lupaWrite(ta.value); finder.textChanged(); };
     ta.onkeydown = function (e) {
       if (LUPA.ph && LUPA.ph.key(e)) { e.stopPropagation(); return; }
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); lupaClose(); return; }
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        if (!(LUPA.phPanel && LUPA.phPanel.closeTag())) lupaClose();
+        return;
+      }
       var mod = e.ctrlKey || e.metaKey;
       if (mod && !e.altKey && !e.shiftKey && (e.code === 'KeyF' || e.code === 'KeyH')) {
         e.preventDefault(); e.stopPropagation();

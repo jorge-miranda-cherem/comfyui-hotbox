@@ -179,6 +179,7 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 2. In an **empty** prompt box, <kbd>↑</kbd> brings back the last prompt; <kbd>↑</kbd> and <kbd>↓</kbd> go on to older and newer ones. Type, click or press any other key and it stays there to edit.
 3. The **history button** in the box's top-right corner lists them, with a field to find one by any word in it; a click puts it in.
 4. In the **Magnifier** (<kbd>Alt</kbd>+<kbd>Z</kbd>) the history is on the right: **All**, or only the prompts run from this workflow (the button with its name).
+5. To tell prompts apart, point at one in the list and click the ring in its corner: pick a color, and name it if you like (Final, Paint-out). The chips under **All** show one color's prompts at a time.
 
 ## 16. Get the workflow back from an image
 
