@@ -30,8 +30,10 @@ it knows in X-Hotbox-If-Stamp is refused (409, with the stamp now) when the file
 page merges the two before writing again. A write without it is written as before.
 
 Get Workflow (GET /hotbox/workflow) reads the workflow that made a file given by its path: the _ui.json saved
-beside EXR frames, the text of a PNG, the metadata of an MP4 / MOV. It only reads, only those, and only the
-workflow in them, and like Set Project it answers only the computer running ComfyUI.
+beside EXR frames, the text of a PNG, the metadata of an MP4 / MOV / WebM / MKV (or the PNG of its first frame
+that VHS's Video Combine writes beside it). It only reads, only those, and only the workflow in them, and like
+Set Project it answers only the computer running ComfyUI. Where there is no Python side, the page reads the same
+files through window.__hotboxFiles.bytes / .names when a page offers them (see docs/REFERENCE.md).
 """
 import ipaddress
 import json
@@ -371,8 +373,57 @@ def _library_info(l, buttons):
 # ---- Get Workflow: the workflow that made a file, read by its path
 WF_VIDEO = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mxf")
 WF_ISO = (".mp4", ".mov", ".m4v")
+WF_MKV = (".webm", ".mkv")
 WF_MAX = 64 * 1024 * 1024
 FRAME_RE = re.compile(r"%0?(\d*)d|#+|\$F(\d*)")
+
+
+def _wf_parse(text):
+    """JSON text, with NaN / Infinity read as null: VHS's prompt carries "is_changed": NaN, which a browser
+    cannot parse, so it must never reach an answer"""
+    return json.loads(text, parse_constant=lambda _c: None)
+
+
+def _wf_loads(v):
+    """A value's JSON. VHS writes the prompt as JSON text inside a JSON string, so a string that comes out is
+    read once more"""
+    j = _wf_parse(v)
+    if isinstance(j, str):
+        try:
+            j = _wf_parse(j)
+        except ValueError:
+            pass
+    return j if isinstance(j, (dict, list)) else None
+
+
+def _wf_take(recs):
+    """(workflow, prompt) out of a clip's metadata records (key, value): their own keys, or a comment holding
+    both. None without them"""
+    out = {}
+
+    def take(k, v):
+        if out.get(k) or not v:
+            return
+        try:
+            got = _wf_loads(v) if isinstance(v, str) else v
+        except ValueError:
+            return
+        if got:
+            out[k] = got
+
+    for key, val in recs:
+        k = key.lower()
+        if k in ("workflow", "prompt"):
+            take(k, val)
+        elif k in ("comment", "\u00a9cmt"):
+            try:
+                j = _wf_parse(val)
+            except ValueError:
+                continue
+            if isinstance(j, dict):
+                take("workflow", j.get("workflow"))
+                take("prompt", j.get("prompt"))
+    return (out.get("workflow"), out.get("prompt")) if out else None
 
 
 def _wf_json(path):
@@ -382,7 +433,7 @@ def _wf_json(path):
         raise ValueError(name + " is too big to be a workflow")
     with open(path, encoding="utf-8") as f:
         try:
-            data = json.load(f)
+            data = _wf_parse(f.read())
         except ValueError:
             raise ValueError(name + " is not readable JSON")
     if isinstance(data, dict) and (data.get("workflow") or data.get("prompt")):
@@ -390,6 +441,37 @@ def _wf_json(path):
     if isinstance(data, dict) and data.get("nodes"):
         return name, data, None
     raise ValueError(name + " carries no nodes: it is not a workflow")
+
+
+def _wf_api(path):
+    """An _api.json: the API prompt alone (HQ-Image-Save writes it beside its _ui.json). None when unreadable"""
+    try:
+        if os.path.getsize(path) > WF_MAX:
+            return None
+        with open(path, encoding="utf-8") as f:
+            data = _wf_parse(f.read())
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("prompt"), dict):
+        data = data["prompt"]
+    return data if isinstance(data, dict) and data else None
+
+
+SIDE_RE = re.compile(r"_(?:ui|api)\.json$", re.I)
+
+
+def _wf_sidecar(stem):
+    """(name, workflow, prompt) of the files saved beside a render's first file: <stem>_ui.json, and the prompt of
+    <stem>_api.json when the _ui.json carries none (HQ-Image-Save writes them apart). The _api.json alone gives
+    only the prompt. None without either"""
+    ui, api = stem + "_ui.json", stem + "_api.json"
+    got = _wf_json(ui) if os.path.isfile(ui) else None
+    if got and got[2]:
+        return got
+    prompt = _wf_api(api) if os.path.isfile(api) else None
+    if got:
+        return got[0], got[1], prompt
+    return (os.path.basename(api), None, prompt) if prompt else None
 
 
 def _wf_png(path):
@@ -424,9 +506,11 @@ def _wf_png(path):
     out = {}
     for k, v in found.items():
         try:
-            out[k] = json.loads(v)
+            got = _wf_loads(v)
         except ValueError:
-            pass
+            continue
+        if got:
+            out[k] = got
     return (out.get("workflow"), out.get("prompt")) if out else None
 
 
@@ -505,29 +589,92 @@ def _wf_iso(path):
             for k3, cs3, ce3, _ in _iso_boxes(moov, cs, ce):
                 if k3 == b"meta":
                     meta(cs3, ce3)
-    out = {}
+    return _wf_take(recs)
 
-    def take(k, v):
-        if out.get(k) or not v:
+
+def _ebml_vint(b, p, is_id):
+    """An EBML number at p: (value, length, unknown size) or None"""
+    if p >= len(b) or b[p] == 0:
+        return None
+    x, n, m = b[p], 1, 0x80
+    while not x & m:
+        n, m = n + 1, m >> 1
+    if p + n > len(b):
+        return None
+    v = x if is_id else x & (m - 1)
+    ones = (x & (m - 1)) == m - 1
+    for c in b[p + 1:p + n]:
+        v = v * 256 + c
+        ones = ones and c == 255
+    return v, n, (not is_id and ones)
+
+
+def _ebml_els(b, s, e):
+    """The elements between s and e of bytes b: (id, start, stop) of each one's content"""
+    p = s
+    while p < e:
+        i = _ebml_vint(b, p, True)
+        z = i and _ebml_vint(b, p + i[1], False)
+        if not z:
             return
-        try:
-            out[k] = json.loads(v) if isinstance(v, str) else v
-        except ValueError:
-            pass
+        cs = p + i[1] + z[1]
+        if cs > e:
+            return
+        ce = e if z[2] else min(e, cs + z[0])
+        yield i[0], cs, ce
+        p = ce
 
-    for key, val in recs:
-        k = key.lower()
-        if k in ("workflow", "prompt"):
-            take(k, val)
-        elif k in ("comment", "\u00a9cmt"):
-            try:
-                j = json.loads(val)
-            except ValueError:
+
+def _wf_mkv(path):
+    """A WebM / MKV's tags: the SimpleTags under Segment > Tags (FFmpeg writes their names in capitals). Only the
+    element headers are read on the way, clusters are stepped over. None without them"""
+    tags = []
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        end = f.tell()
+
+        def heads(s, e):
+            p = s
+            while p < e:
+                f.seek(p)
+                head = f.read(16)
+                i = _ebml_vint(head, 0, True)
+                z = i and _ebml_vint(head, i[1], False)
+                if not z:
+                    return
+                cs = p + i[1] + z[1]
+                ce = e if z[2] else min(e, cs + z[0])
+                yield i[0], cs, ce
+                p = ce
+
+        for eid, cs, ce in list(heads(0, end)):
+            if eid != 0x18538067:
                 continue
-            if isinstance(j, dict):
-                take("workflow", j.get("workflow"))
-                take("prompt", j.get("prompt"))
-    return (out.get("workflow"), out.get("prompt")) if out else None
+            for sid, scs, sce in list(heads(cs, ce)):
+                if sid == 0x1254C367 and sce - scs <= WF_MAX:
+                    f.seek(scs)
+                    tags.append(f.read(sce - scs))
+    recs = []
+
+    def simple(b, s, e):
+        name = val = None
+        for eid, cs, ce in _ebml_els(b, s, e):
+            if eid == 0x45A3:
+                name = b[cs:ce].decode("utf-8", "replace")
+            elif eid == 0x4487:
+                val = b[cs:ce].decode("utf-8", "replace")
+            elif eid == 0x67C8:
+                simple(b, cs, ce)
+        if name is not None and val is not None:
+            recs.append((name, val))
+
+    for b in tags:
+        for eid, cs, ce in _ebml_els(b, 0, len(b)):
+            if eid == 0x7373:
+                for sid, scs, sce in _ebml_els(b, cs, ce):
+                    if sid == 0x67C8:
+                        simple(b, scs, sce)
+    return _wf_take(recs)
 
 
 def _newest(folder, rx):
@@ -542,16 +689,17 @@ def _newest(folder, rx):
 
 
 def _ui_json_near(path):
-    """A _ui.json of the same frames, whichever frame it sits beside: shot.%04d.exr, shot.####.exr, shot.1001.exr"""
+    """A _ui.json (or _api.json) of the same frames, whichever frame it sits beside: shot.%04d.exr,
+    shot.####.exr, shot.1001.exr"""
     folder, base = os.path.split(path)
     m = re.match(r"^(.*?)(%0?\d*d|#+|\$F\d*)(.*?)\.[^.]+$", base)
     if m:
-        rx = re.compile("^" + re.escape(m.group(1)) + r"\d+" + re.escape(m.group(3)) + r"_ui\.json$", re.I)
+        rx = re.compile("^" + re.escape(m.group(1)) + r"\d+" + re.escape(m.group(3)) + r"_(?:ui|api)\.json$", re.I)
     else:
         f = re.match(r"^(.*?[._])\d+$", os.path.splitext(base)[0])
         if not f:
             return ""
-        rx = re.compile("^" + re.escape(f.group(1)) + r"\d+_ui\.json$", re.I)
+        rx = re.compile("^" + re.escape(f.group(1)) + r"\d+_(?:ui|api)\.json$", re.I)
     return _newest(folder, rx)
 
 
@@ -578,19 +726,27 @@ def workflow_of(raw, frame=None):
         p = os.path.join(folder_paths.get_input_directory(), p)
     p = os.path.normpath(p)
     if os.path.isdir(p):
-        side = _newest(p, re.compile(r"^.+_ui\.json$", re.I))
-        if side:
-            return _wf_json(side)
+        side = _newest(p, re.compile(r"^.+_(?:ui|api)\.json$", re.I))
+        got = _wf_sidecar(SIDE_RE.sub("", side)) if side else None
+        if got:
+            return got
         raise ValueError("No workflow: there is no _ui.json in " + os.path.basename(p) + ", so ComfyUI did not render these frames")
     base = os.path.basename(p)
     ext = os.path.splitext(base)[1].lower()
     if ext in WF_VIDEO:
         side = os.path.splitext(p)[0] + "_ui.json"
-        if os.path.isfile(side):
-            return _wf_json(side)
+        got = _wf_sidecar(os.path.splitext(p)[0])
+        if got:
+            return got
         if not os.path.isfile(p):
             raise ValueError("There is no " + base)
-        got = _wf_iso(p) if ext in WF_ISO else None
+        got = _wf_iso(p) if ext in WF_ISO else _wf_mkv(p) if ext in WF_MKV else None
+        if got:
+            return (base,) + got
+        # VHS's Video Combine keeps the workflow in a PNG of the first frame beside the clip, also for a format
+        # that carries no metadata (ProRes .mov)
+        still = os.path.splitext(p)[0] + ".png"
+        got = _wf_png(still) if os.path.isfile(still) else None
         if got:
             return (base,) + got
         raise ValueError("No workflow: ComfyUI did not render this clip (no " + os.path.basename(side) + ", nothing in its metadata)")
@@ -602,12 +758,13 @@ def workflow_of(raw, frame=None):
             got = _wf_png(solid)
             if got:
                 return (os.path.basename(solid),) + got
-        side = os.path.splitext(solid)[0] + "_ui.json"
-        if os.path.isfile(side):
-            return _wf_json(side)
+        got = _wf_sidecar(os.path.splitext(solid)[0])
+        if got:
+            return got
     side = _ui_json_near(p)
-    if side:
-        return _wf_json(side)
+    got = _wf_sidecar(SIDE_RE.sub("", side)) if side else None
+    if got:
+        return got
     if ext == ".png" and solid and os.path.isfile(solid):
         raise ValueError(os.path.basename(solid) + " carries no workflow: it was not written by a ComfyUI save, or the metadata was stripped")
     if not os.path.isdir(os.path.dirname(p)):
