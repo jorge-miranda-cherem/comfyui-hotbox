@@ -6441,12 +6441,20 @@
     return null;
   }
 
+  /* JSON text as Python writes it: VHS's prompt carries "is_changed": NaN, which JSON.parse refuses, so NaN and
+     Infinity outside strings are read as null */
+  function wfParse(text) {
+    try { return JSON.parse(text); } catch (e) {
+      return JSON.parse(String(text).replace(/("(?:[^"\\]|\\.)*")|-?\bInfinity\b|\bNaN\b/g, function (m, s) { return s || 'null'; }));
+    }
+  }
+
   /* a value's JSON. VHS writes the prompt as JSON text inside a JSON string, so a string that comes out is read
      once more */
   function wfJson(v) {
     if (typeof v !== 'string') return v || null;
-    var j = JSON.parse(v);
-    if (typeof j === 'string') { try { j = JSON.parse(j); } catch (e) {} }
+    var j = wfParse(v);
+    if (typeof j === 'string') { try { j = wfParse(j); } catch (e) {} }
     return (j && typeof j === 'object') ? j : null;
   }
 
@@ -6462,7 +6470,7 @@
       if (k === 'workflow' || k === 'prompt') take(k, r.val);
       else if (k === 'comment' || k === '\u00a9cmt') {
         try {
-          var j = JSON.parse(r.val);
+          var j = wfParse(r.val);
           if (j && typeof j === 'object') { take('workflow', j.workflow); take('prompt', j.prompt); }
         } catch (e) {}
       }
@@ -6624,7 +6632,7 @@
   /* a _ui.json: the canvas graph, or { workflow, prompt } around it */
   function wfSideJson(buf, path) {
     var nm = String(path).split('/').pop(), data;
-    try { data = JSON.parse(new TextDecoder('utf-8').decode(buf)); } catch (e) { throw new Error(nm + ' is not readable JSON'); }
+    try { data = wfParse(new TextDecoder('utf-8').decode(buf)); } catch (e) { throw new Error(nm + ' is not readable JSON'); }
     if (data && typeof data === 'object' && (data.workflow || data.prompt)) return { name: nm, workflow: data.workflow || null, prompt: data.prompt || null };
     if (data && typeof data === 'object' && data.nodes) return { name: nm, workflow: data, prompt: null };
     throw new Error(nm + ' carries no nodes: it is not a workflow');
@@ -6677,9 +6685,27 @@
   function wfByPath(src, io) {
     var p = String(src.path).replace(/\\/g, '/').replace(/\/+$/, ''), frame = src.frame;
     var base = p.split('/').pop(), dir = p.slice(0, p.length - base.length).replace(/\/+$/, '');
-    function side(path) {
-      return io.bytes(path).then(function (buf) { return buf ? wfSideJson(buf, path) : null; });
+    var SIDE = /_(ui|api)\.json$/i;
+    /* the files saved beside a render's first file: <stem>_ui.json, and the prompt of <stem>_api.json when the
+       _ui.json carries none (HQ-Image-Save writes them apart); the _api.json alone gives only the prompt */
+    function sidecar(stem) {
+      return io.bytes(stem + '_ui.json').then(function (buf) {
+        var m = buf ? wfSideJson(buf, stem + '_ui.json') : null;
+        if (m && m.prompt) return m;
+        return io.bytes(stem + '_api.json').then(function (ab) {
+          var api = null;
+          try { api = ab ? wfParse(new TextDecoder('utf-8').decode(ab)) : null; } catch (e) {}
+          if (api && typeof api === 'object' && api.prompt && typeof api.prompt === 'object') api = api.prompt;
+          if (!api || typeof api !== 'object' || !Object.keys(api).length) api = null;
+          if (m) { m.prompt = api; return m; }
+          return api ? { name: (stem + '_api.json').split('/').pop(), workflow: null, prompt: api } : null;
+        }, function (err) {
+          if (m) return m;
+          throw err;
+        });
+      });
     }
+    function side(path) { return sidecar(path.replace(SIDE, '')); }
     /* the newest name that matches, in a folder: the page's names, newest first, or by their mtime */
     function newest(folder, rx) {
       if (!io.names) return Promise.resolve('');
@@ -6694,7 +6720,7 @@
       });
     }
     if (!WF_PATHS.test(base) && !/\.json$/i.test(base)) {
-      return newest(p, /^.+_ui\.json$/i).then(function (s) {
+      return newest(p, /^.+_(ui|api)\.json$/i).then(function (s) {
         if (s) return side(s);
         throw new Error('No workflow: there is no _ui.json in ' + base + (io.names ? '' : ' that could be listed') + ', so ComfyUI did not render these frames');
       });
@@ -6732,10 +6758,10 @@
     }).then(function (m) {
       if (m) return m;
       var t = base.match(/^(.*?)(%0?\d*d|#+|\$F\d*)(.*?)\.[^.]+$/), rx = null;
-      if (t) rx = new RegExp('^' + wfReEsc(t[1]) + '\\d+' + wfReEsc(t[3]) + '_ui\\.json$', 'i');
+      if (t) rx = new RegExp('^' + wfReEsc(t[1]) + '\\d+' + wfReEsc(t[3]) + '_(ui|api)\\.json$', 'i');
       else {
         var f = base.replace(/\.[^.]+$/, '').match(/^(.*?[._])\d+$/);
-        if (f) rx = new RegExp('^' + wfReEsc(f[1]) + '\\d+_ui\\.json$', 'i');
+        if (f) rx = new RegExp('^' + wfReEsc(f[1]) + '\\d+_(ui|api)\\.json$', 'i');
       }
       return rx ? newest(dir, rx).then(function (s) { return s ? side(s) : null; }) : null;
     }).then(function (m) {
@@ -6791,7 +6817,7 @@
   }
 
   function wfStem(name) {
-    return String(name || 'workflow').replace(/\.[^.\/]+$/, '').replace(/_ui$/i, '') || 'workflow';
+    return String(name || 'workflow').replace(/\.[^.\/]+$/, '').replace(/_(ui|api)$/i, '') || 'workflow';
   }
 
   /* in a canvas of its own: ComfyUI opens a new tab when a load is given a name, and the open one stays as it is.
