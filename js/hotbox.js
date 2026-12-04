@@ -6343,10 +6343,55 @@
   }
 
   /* ---- Get Workflow: the workflow that made a picture, a clip or EXR frames. A PNG keeps it in its text, a clip
-     in its metadata, and EXR frames rendered from ComfyUI have it in a _ui.json beside their first frame. Read,
-     it opens in a canvas of its own, or its nodes are inserted into this workflow */
-  var WF_CLIP = /\.(mp4|mov|m4v)$/i;
+     in its metadata (VHS's Video Combine also in a PNG of its first frame beside it), and EXR frames rendered from
+     ComfyUI have it in a _ui.json beside their first frame. Read, it opens in a canvas of its own, or its nodes are
+     inserted into this workflow.
+     A file ComfyUI serves is read in the page. One read by its path goes to Hotbox's Python side
+     (GET /hotbox/workflow); where there is none, a page that keeps Hotbox's files reads it (window.__hotboxFiles
+     .bytes / .names: the studio panel, through its Nuke), and a path in ComfyUI's input folder comes through /view */
+  var WF_CLIP = /\.(mp4|mov|m4v|webm|mkv)$/i;
   var WF_PATHS = /\.(png|exr|dpx|tif|tiff|jpg|jpeg|mp4|mov|m4v|mkv|webm|avi|mxf)$/i;
+  var WF_ANNOT = /^(.*\S)\s*\[(input|output|temp)\]\s*$/;
+  var WF_FRAME = /%0?(\d*)d|#+|\$F(\d*)/;
+
+  function wfAbs(p) { return /^(\/|[A-Za-z]:\/)/.test(String(p || '')); }
+  function wfReEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  /* the files a node shows: its images, a Video Combine's clips (gifs), a video preview's file (VHS) */
+  function wfHeld(node) {
+    var out = producedImages(node).slice();
+    try {
+      var app = getApp(), no = app && app.nodeOutputs && app.nodeOutputs[node.id];
+      if (no && Array.isArray(no.gifs)) no.gifs.forEach(function (v) { if (v && v.filename) out.push(v); });
+    } catch (e) {}
+    ((node && node.widgets) || []).forEach(function (w) {
+      var v = w && w.value;
+      if (v && typeof v === 'object' && v.params && typeof v.params.filename === 'string') out.push(v.params);
+    });
+    return out;
+  }
+
+  /* where /view finds it: `name.mp4 [output]` is a name and a folder, and a name with folders in it keeps them
+     in the subfolder (/view reads only the name's last part) */
+  function wfViewFile(im) {
+    var f = String(im.filename || '').replace(/\\/g, '/'), ty = im.type || 'output', sub = String(im.subfolder || '');
+    var a = WF_ANNOT.exec(f);
+    if (a) { f = a[1]; ty = a[2]; }
+    var cut = f.lastIndexOf('/');
+    if (cut >= 0) { sub = (sub ? sub + '/' : '') + f.slice(0, cut); f = f.slice(cut + 1); }
+    return { filename: f, subfolder: sub, type: ty };
+  }
+
+  /* a picture or a clip ComfyUI serves. A clip also says where VHS keeps its PNG with the workflow (alt) */
+  function wfViewSrc(im, still) {
+    var v = wfViewFile(im), clip = WF_CLIP.test(v.filename);
+    var src = { name: v.filename, url: viewURL(v), clip: clip };
+    if (clip) {
+      src.alt = viewURL({ filename: (typeof still === 'string' && /\.png$/i.test(still)) ? still : v.filename.replace(/\.[^.]+$/, '.png'),
+        subfolder: v.subfolder, type: v.type });
+    }
+    return src;
+  }
 
   /* where a node's file is written (OCIO Read's source, a Load EXR's path, a video loader's file) */
   function wfPathWidget(node) {
@@ -6368,29 +6413,61 @@
     return null;
   }
 
-  /* Where the workflow of what this node shows can be read: { name, url, clip } for a file ComfyUI serves (a
-     PNG, a clip), { name, path, frame } for one read by its path; null where there is none to read */
+  /* Where the workflow of what this node shows can be read: { name, url, clip, alt } for a file ComfyUI serves (a
+     PNG, a clip; alt: the PNG beside a clip), { name, path, frame } for one read by its path; null where there is
+     none to read */
   function wfSourceOf(node) {
     if (!node) return null;
-    var ims = producedImages(node);
+    var ims = wfHeld(node);
     for (var i = 0; i < ims.length; i++) {
-      var f = String(ims[i].filename || '');
-      if (/\.png$/i.test(f) || WF_CLIP.test(f)) return { name: f.split('/').pop(), url: viewURL(ims[i]), clip: WF_CLIP.test(f) };
+      var f = wfViewFile(ims[i]).filename;
+      if (/\.png$/i.test(f) || WF_CLIP.test(f)) return wfViewSrc(ims[i], ims[i].workflow);
     }
     if (outKind(node) === 'save') return null;
     var w = wfPathWidget(node);
     var p = w ? String(w.value).trim().replace(/\\/g, '/') : '';
+    var an = WF_ANNOT.exec(p);
+    if (an) p = an[1];
     if (!p) return null;
     var name = p.replace(/\/+$/, '').split('/').pop();
-    var abs = /^(\/|[A-Za-z]:\/)/.test(p);
+    var abs = wfAbs(p);
     if (!abs && (/\.png$/i.test(p) || WF_CLIP.test(p))) {
-      return { name: name, clip: WF_CLIP.test(p), url: viewURL({ filename: name, subfolder: p.replace(/\/?[^\/]*$/, ''), type: 'input' }) };
+      return wfViewSrc({ filename: p, subfolder: '', type: an ? an[2] : 'input' });
     }
     /* an OCIO Read takes a still, a frame, a sequence, a folder of frames or a clip */
     if (abs || /ocio/i.test(String(node.type || ''))) {
       if (WF_PATHS.test(p) || /%0?\d*d|#|\$F/.test(p) || /ocio/i.test(String(node.type || ''))) return { name: name, path: p, frame: wfFrame(node) };
     }
     return null;
+  }
+
+  /* a value's JSON. VHS writes the prompt as JSON text inside a JSON string, so a string that comes out is read
+     once more */
+  function wfJson(v) {
+    if (typeof v !== 'string') return v || null;
+    var j = JSON.parse(v);
+    if (typeof j === 'string') { try { j = JSON.parse(j); } catch (e) {} }
+    return (j && typeof j === 'object') ? j : null;
+  }
+
+  /* workflow and prompt out of a clip's metadata records ({ key, val }): their own keys, or a comment holding both */
+  function wfTake(recs) {
+    var out = { workflow: null, prompt: null };
+    function take(k, v) {
+      if (out[k] || !v) return;
+      try { out[k] = wfJson(v); } catch (e) {}
+    }
+    recs.forEach(function (r) {
+      var k = String(r.key || '').toLowerCase();
+      if (k === 'workflow' || k === 'prompt') take(k, r.val);
+      else if (k === 'comment' || k === '\u00a9cmt') {
+        try {
+          var j = JSON.parse(r.val);
+          if (j && typeof j === 'object') { take('workflow', j.workflow); take('prompt', j.prompt); }
+        } catch (e) {}
+      }
+    });
+    return out;
   }
 
   /* a PNG's text: tEXt and uncompressed iTXt */
@@ -6415,7 +6492,7 @@
           while (v < st + len && nul < 2) { if (b[v] === 0) nul++; v++; }
         }
         if (ok && (key === 'workflow' || key === 'prompt')) {
-          try { out[key] = JSON.parse(dec.decode(b.subarray(v, st + len))); } catch (e) {}
+          try { out[key] = wfJson(dec.decode(b.subarray(v, st + len))); } catch (e) {}
         }
       }
       if (type === 'IEND') break;
@@ -6472,50 +6549,245 @@
         else if (t2 === 'udta') boxes(cs2, ce2, function (t3, cs3, ce3) { if (t3 === 'meta') meta(cs3, ce3); });
       });
     });
-    var out = { workflow: null, prompt: null };
-    function take(k, v) {
-      if (out[k] || !v) return;
-      try { out[k] = typeof v === 'string' ? JSON.parse(v) : v; } catch (e) {}
-    }
-    recs.forEach(function (r) {
-      var k = String(r.key || '').toLowerCase();
-      if (k === 'workflow' || k === 'prompt') take(k, r.val);
-      else if (k === 'comment' || k === '\u00a9cmt') {
-        try {
-          var j = JSON.parse(r.val);
-          if (j && typeof j === 'object') { take('workflow', j.workflow); take('prompt', j.prompt); }
-        } catch (e) {}
-      }
-    });
-    return out;
+    return wfTake(recs);
   }
 
-  function wfRead(src) {
-    if (src.path) {
-      return apiFetch('/hotbox/workflow?path=' + encodeURIComponent(src.path) + (src.frame ? '&frame=' + src.frame : ''), { cache: 'no-store' })
-        .then(function (r) {
-          if (r.status === 404) throw new Error(src.name + ' is read by its path, which needs Hotbox\'s Python side: this ComfyUI did not load it');
-          return r.json().catch(function () { return null; }).then(function (j) {
-            if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
-            return { name: j.name || src.name, workflow: j.workflow || null, prompt: j.prompt || null };
+  /* a WebM / MKV's tags: the SimpleTags under Segment > Tags (FFmpeg writes their names in capitals: WORKFLOW,
+     PROMPT, COMMENT). Clusters are stepped over by their size */
+  function wfMkvMeta(buf) {
+    var b = new Uint8Array(buf), dec = new TextDecoder('utf-8'), recs = [];
+    function vint(p, id) {
+      var x = b[p];
+      if (x === undefined || x === 0) return null;
+      var n = 1, m = 0x80;
+      while (!(x & m)) { n++; m >>= 1; }
+      if (p + n > b.length) return null;
+      var v = id ? x : (x & (m - 1)), ones = (x & (m - 1)) === m - 1;
+      for (var i = 1; i < n; i++) { v = v * 256 + b[p + i]; if (b[p + i] !== 255) ones = false; }
+      return { v: v, n: n, open: !id && ones };
+    }
+    function els(s, e, fn) {
+      var p = s;
+      while (p < e) {
+        var id = vint(p, true), sz = id && vint(p + id.n, false);
+        if (!sz) return;
+        var cs = p + id.n + sz.n, ce = sz.open ? e : Math.min(e, cs + sz.v);
+        if (cs > e) return;
+        fn(id.v, cs, ce);
+        p = ce;
+      }
+    }
+    function simple(s, e) {
+      var name = null, val = null;
+      els(s, e, function (id, cs, ce) {
+        if (id === 0x45A3) name = dec.decode(b.subarray(cs, ce));
+        else if (id === 0x4487) val = dec.decode(b.subarray(cs, ce));
+        else if (id === 0x67C8) simple(cs, ce);
+      });
+      if (name !== null && val !== null) recs.push({ key: name, val: val });
+    }
+    els(0, b.length, function (id, cs, ce) {
+      if (id !== 0x18538067) return;
+      els(cs, ce, function (id2, cs2, ce2) {
+        if (id2 !== 0x1254C367) return;
+        els(cs2, ce2, function (id3, cs3, ce3) {
+          if (id3 === 0x7373) els(cs3, ce3, function (id4, cs4, ce4) { if (id4 === 0x67C8) simple(cs4, ce4); });
+        });
+      });
+    });
+    return wfTake(recs);
+  }
+
+  /* the workflow and prompt in a file's bytes, whatever it is (a PNG, an MP4 / MOV, a WebM / MKV); null when it
+     carries neither */
+  function wfMetaOf(buf) {
+    var b = new Uint8Array(buf), m;
+    if (b.length < 12) return null;
+    if (b[0] === 0x89 && b[1] === 0x50) m = wfPngMeta(buf);
+    else if (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) m = wfMkvMeta(buf);
+    else m = wfIsoMeta(buf);
+    return (m && (m.workflow || m.prompt)) ? m : null;
+  }
+
+  function wfNamed(m, name) {
+    return { name: name, workflow: m.workflow || null, prompt: m.prompt || null };
+  }
+
+  /* bytes in any form a page may hand them: an ArrayBuffer, a typed array; null stays null */
+  function wfBuf(x) {
+    if (!x) return null;
+    if (x instanceof ArrayBuffer) return x;
+    if (ArrayBuffer.isView(x)) return x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength);
+    throw new Error('the page handed something that is not the bytes of a file');
+  }
+
+  /* a _ui.json: the canvas graph, or { workflow, prompt } around it */
+  function wfSideJson(buf, path) {
+    var nm = String(path).split('/').pop(), data;
+    try { data = JSON.parse(new TextDecoder('utf-8').decode(buf)); } catch (e) { throw new Error(nm + ' is not readable JSON'); }
+    if (data && typeof data === 'object' && (data.workflow || data.prompt)) return { name: nm, workflow: data.workflow || null, prompt: data.prompt || null };
+    if (data && typeof data === 'object' && data.nodes) return { name: nm, workflow: data, prompt: null };
+    throw new Error(nm + ' carries no nodes: it is not a workflow');
+  }
+
+  /* shot.%04d.exr at frame 1001 -> shot.1001.exr */
+  function wfAtFrame(p, frame) {
+    return String(p).replace(WF_FRAME, function (tok, a, b) {
+      var w = tok.charAt(0) === '#' ? tok.length : (parseInt(tok.charAt(0) === '%' ? a : b, 10) || 1);
+      var s = String(frame);
+      while (s.length < w) s = '0' + s;
+      return s;
+    });
+  }
+
+  /* the files a page hands Hotbox, by their path (window.__hotboxFiles.bytes / .names) */
+  function wfHostIO(host) {
+    return {
+      bytes: function (path) {
+        return Promise.resolve().then(function () { return host.bytes(path); }).then(wfBuf, function (err) {
+          throw new Error('could not read ' + String(path).split('/').pop() + ' (' + msgOf(err) + ')');
+        });
+      },
+      names: typeof host.names !== 'function' ? null : function (dir) {
+        return Promise.resolve().then(function () { return host.names(dir); }).then(function (l) { return Array.isArray(l) ? l : []; },
+          function () { return []; });
+      }
+    };
+  }
+
+  /* a path in ComfyUI's input folder, through /view: no listing, so only the files named are read */
+  function wfViewIO() {
+    return {
+      bytes: function (path) {
+        var cut = path.lastIndexOf('/');
+        return fetch(viewURL({ filename: path.slice(cut + 1), subfolder: cut > 0 ? path.slice(0, cut) : '', type: 'input' }), { cache: 'no-store' })
+          .then(function (r) {
+            if (r.status === 404) return null;
+            if (!r.ok) throw new Error('ComfyUI would not hand ' + path.split('/').pop() + ' (HTTP ' + r.status + ')');
+            return r.arrayBuffer();
+          });
+      },
+      names: null
+    };
+  }
+
+  /* What made the file at a path (a still, a numbered frame, a sequence pattern, a folder of frames, a clip), read
+     in the page with io = { bytes(path) -> ArrayBuffer | null, names(folder) -> [name | { name, mtime }] | null }.
+     The same steps as workflow_of in hotbox_files.py */
+  function wfByPath(src, io) {
+    var p = String(src.path).replace(/\\/g, '/').replace(/\/+$/, ''), frame = src.frame;
+    var base = p.split('/').pop(), dir = p.slice(0, p.length - base.length).replace(/\/+$/, '');
+    function side(path) {
+      return io.bytes(path).then(function (buf) { return buf ? wfSideJson(buf, path) : null; });
+    }
+    /* the newest name that matches, in a folder: the page's names, newest first, or by their mtime */
+    function newest(folder, rx) {
+      if (!io.names) return Promise.resolve('');
+      return io.names(folder).then(function (list) {
+        var best = '', at = -Infinity;
+        list.forEach(function (it) {
+          var nm = String((it && typeof it === 'object') ? it.name : it || ''), t = (it && typeof it === 'object' && +it.mtime) || 0;
+          if (!rx.test(nm)) return;
+          if (!best || t > at) { best = nm; at = t; }
+        });
+        return best ? folder + '/' + best : '';
+      });
+    }
+    if (!WF_PATHS.test(base) && !/\.json$/i.test(base)) {
+      return newest(p, /^.+_ui\.json$/i).then(function (s) {
+        if (s) return side(s);
+        throw new Error('No workflow: there is no _ui.json in ' + base + (io.names ? '' : ' that could be listed') + ', so ComfyUI did not render these frames');
+      });
+    }
+    if (/\.(mp4|mov|m4v|mkv|webm|avi|mxf)$/i.test(base)) {
+      var stem = p.replace(/\.[^.\/]+$/, ''), sideName = stem.split('/').pop() + '_ui.json';
+      return side(stem + '_ui.json').then(function (m) {
+        if (m) return m;
+        if (!WF_CLIP.test(base)) return null;
+        return io.bytes(p).then(function (buf) {
+          if (!buf) throw new Error('There is no ' + base);
+          var mm = wfMetaOf(buf);
+          if (mm) return wfNamed(mm, base);
+          return io.bytes(stem + '.png').then(function (pb) {
+            var pm = pb && wfMetaOf(pb);
+            return pm ? wfNamed(pm, base) : null;
           });
         });
+      }).then(function (m) {
+        if (m) return m;
+        throw new Error('No workflow: ComfyUI did not render this clip (no ' + sideName + ', nothing in its metadata)');
+      });
     }
-    return fetch(src.url, { cache: 'no-store' })
+    var solid = WF_FRAME.test(base) ? (frame != null ? wfAtFrame(p, frame) : '') : p;
+    var bare = false;
+    var first = (solid && /\.png$/i.test(base)) ? io.bytes(solid).then(function (buf) {
+      if (!buf) return null;
+      var m = wfMetaOf(buf);
+      if (m) return wfNamed(m, solid.split('/').pop());
+      bare = true;
+      return null;
+    }) : Promise.resolve(null);
+    return first.then(function (m) {
+      return m || (solid ? side(solid.replace(/\.[^.\/]+$/, '') + '_ui.json') : null);
+    }).then(function (m) {
+      if (m) return m;
+      var t = base.match(/^(.*?)(%0?\d*d|#+|\$F\d*)(.*?)\.[^.]+$/), rx = null;
+      if (t) rx = new RegExp('^' + wfReEsc(t[1]) + '\\d+' + wfReEsc(t[3]) + '_ui\\.json$', 'i');
+      else {
+        var f = base.replace(/\.[^.]+$/, '').match(/^(.*?[._])\d+$/);
+        if (f) rx = new RegExp('^' + wfReEsc(f[1]) + '\\d+_ui\\.json$', 'i');
+      }
+      return rx ? newest(dir, rx).then(function (s) { return s ? side(s) : null; }) : null;
+    }).then(function (m) {
+      if (m) return m;
+      if (bare) throw new Error(solid.split('/').pop() + ' carries no workflow: it was not written by a ComfyUI save, or the metadata was stripped');
+      throw new Error('No workflow: ComfyUI did not render ' + base + ' (no _ui.json of it in that folder)');
+    });
+  }
+
+  /* a file read by its path: through the page that keeps Hotbox's files when it reads them (the studio panel),
+     else Hotbox's Python side; without that, a path in ComfyUI's input folder still comes through /view */
+  function wfReadPath(src) {
+    var host = window.__hotboxFiles;
+    if (host && typeof host.bytes === 'function' && wfAbs(src.path)) return wfByPath(src, wfHostIO(host));
+    return apiFetch('/hotbox/workflow?path=' + encodeURIComponent(src.path) + (src.frame ? '&frame=' + src.frame : ''), { cache: 'no-store' })
       .then(function (r) {
+        if (r.status === 404) {
+          if (!wfAbs(src.path)) return wfByPath(src, wfViewIO());
+          throw new Error(src.name + ' is read by its path, which needs Hotbox\'s Python side: this ComfyUI did not load it'
+            + (host ? ', and the page that keeps Hotbox\'s files here does not read others for it yet (window.__hotboxFiles.bytes)' : ''));
+        }
+        return r.json().catch(function () { return null; }).then(function (j) {
+          if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+          return { name: j.name || src.name, workflow: wfJson(j.workflow), prompt: wfJson(j.prompt) };
+        });
+      });
+  }
+
+  /* { name, workflow, prompt } of a source from wfSourceOf. A clip without any in its metadata is read through the
+     PNG of its first frame that VHS's Video Combine writes beside it */
+  function wfRead(src) {
+    if (src.path) return wfReadPath(src);
+    function get(url) {
+      return fetch(url, { cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('ComfyUI has no ' + src.name + ' (HTTP ' + r.status + ')');
         return r.arrayBuffer();
-      })
-      .then(function (buf) {
-        var m = src.clip ? wfIsoMeta(buf) : wfPngMeta(buf);
-        if (!m && !src.clip) throw new Error(src.name + ' is not a PNG after all');
-        if (!m || (!m.workflow && !m.prompt)) {
-          throw new Error(src.name + ' carries no workflow: ' + (src.clip ? 'ComfyUI did not render this clip'
-            : 'it was not written by a ComfyUI save, or the metadata was stripped'));
-        }
-        m.name = src.name;
-        return m;
       });
+    }
+    return get(src.url).then(function (buf) {
+      var m = wfMetaOf(buf), u8 = new Uint8Array(buf);
+      if (m) return wfNamed(m, src.name);
+      if (!src.clip && !(u8[0] === 0x89 && u8[1] === 0x50)) throw new Error(src.name + ' is not a PNG after all');
+      var none = new Error(src.name + ' carries no workflow: ' + (src.clip ? 'ComfyUI did not render this clip'
+        : 'it was not written by a ComfyUI save, or the metadata was stripped'));
+      if (!src.clip || !src.alt) throw none;
+      return fetch(src.alt, { cache: 'no-store' }).then(function (r) { return r.ok ? r.arrayBuffer() : null; }, function () { return null; })
+        .then(function (pb) {
+          var pm = pb && wfMetaOf(pb);
+          if (!pm) throw none;
+          return wfNamed(pm, src.name);
+        });
+    });
   }
 
   function wfStem(name) {
@@ -20928,7 +21200,7 @@
     { uid: 'tool:arrange', icon: 'arrange', name: 'Arrange Nodes', keys: 'L', desc: 'Line up the selection along its wires, as in Nuke',
       tip: 'With the hotbox closed, select nodes and press L. Wired nodes go into columns that follow the wires, each wire as straight as it can be; nodes with no wires between them line up in a row or a column. One node lines up with the node that feeds it. The selection keeps its corner, and Ctrl+Z puts it back.' },
     { uid: 'tool:wf', icon: 'subgraph', name: 'Get Workflow', keys: 'click', desc: 'The workflow that made a picture or a clip: a new canvas, or into this one',
-      tip: 'On a node showing a picture or a clip (Load Image, Preview / Save Image, Load Video, Save Video), or an OCIO Read: reads the workflow that made it, from the PNG ComfyUI wrote, the clip\'s own metadata or the _ui.json saved next to EXR frames. Open in a new canvas puts it in a tab of its own and leaves yours as it is; Insert into this workflow adds its nodes beside the node, selected, and nothing already here changes. A file read by its path (an OCIO Read, EXR frames) needs Hotbox\'s Python side, on the computer running ComfyUI.' },
+      tip: 'On a node showing a picture or a clip (Load Image, Preview / Save Image, Load Video, Save Video, Save WEBM, Video Combine), or an OCIO Read: reads the workflow that made it, from the PNG ComfyUI wrote, the clip\'s own metadata (MP4, MOV, WebM; Video Combine\'s PNG beside it) or the _ui.json saved next to EXR frames. Open in a new canvas puts it in a tab of its own and leaves yours as it is; Insert into this workflow adds its nodes beside the node, selected, and nothing already here changes. A file read by its path (an OCIO Read, EXR frames) needs Hotbox\'s Python side on the computer running ComfyUI, or a studio panel that reads files for Hotbox.' },
     { uid: 'tool:copywf', icon: 'copy', name: 'Copy Workflow', keys: 'click', desc: 'The whole workflow to the clipboard',
       tip: 'Copies the whole workflow, exactly as Export saves it, to the clipboard: paste it into a chat or a .json file, or press Ctrl+V on any ComfyUI canvas to open it there. Works from any node or from the bare canvas.' },
     { uid: 'tool:replicate', icon: 'copy', name: 'Replicate', keys: 'A → B, C…', desc: 'Copies of the selection, each with its own letter',
