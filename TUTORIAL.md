@@ -188,6 +188,7 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 1. On a node that shows a picture or a clip ComfyUI made (Load Image, Preview / Save Image, Load Video, Save Video), open the hotbox and press **Get Workflow** in the bottom bar.
 2. **Open in a new canvas** puts the workflow that made it in a tab of its own; yours stays as it is.
 3. **Insert into this workflow** adds its nodes beside the node, at a free place, selected.
+4. Only the prompt? **Extract Prompt**, beside Get Workflow in the bottom bar, puts the text that made it beside the node, as text nodes you can wire into a prompt box: positive in green, negative in red, each titled with the sampler or API node it went into. It reads the same files as Get Workflow (PNGs, clips, EXR frames), and when there is no prompt to find, the status line says why. One <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes them back.
 
 ## 17. Find and replace in the Magnifier
 

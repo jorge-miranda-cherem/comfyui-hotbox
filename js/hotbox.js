@@ -53,6 +53,7 @@
     useCopyWf: true,        /* Copy Workflow: the whole workflow to the clipboard */
     useReplicate: true,     /* Replicate: copies of the selection, each with its own letter */
     useGetWf: true,         /* Get Workflow: the workflow that made a picture, a clip or EXR frames */
+    useExtractPrompt: true, /* Extract Prompt: the prompt that made a picture, a clip or EXR frames, as text nodes */
     usePromptHistory: true, /* Prompt History: the prompts you ran, back with Up in an empty prompt box */
     useHold: true,          /* 8n+1 Hold: an OCIO Read's sequence held on its last frame up to 8n+1 frames (LTX, Seedance) */
     lupaSize: 1,
@@ -211,7 +212,20 @@
         else S.customBotBar.push('tool:wf');
       }
     }
-    S.cfgRev = 9;
+    /* Extract Prompt joins a saved bottom bar once, right after Get Workflow, unless it is on a bar already; it
+       shows on the same nodes Get Workflow does */
+    if (rev < 10 && Array.isArray(S.customBotBar)) {
+      var xpOn = S.customBotBar.indexOf('tool:xprompt') >= 0;
+      Object.keys(S.customToolsBar && typeof S.customToolsBar === 'object' ? S.customToolsBar : {}).forEach(function (k) {
+        if (Array.isArray(S.customToolsBar[k]) && S.customToolsBar[k].indexOf('tool:xprompt') >= 0) xpOn = true;
+      });
+      if (!xpOn) {
+        var wfAt = S.customBotBar.indexOf('tool:wf');
+        if (wfAt >= 0) S.customBotBar.splice(wfAt + 1, 0, 'tool:xprompt');
+        else S.customBotBar.push('tool:xprompt');
+      }
+    }
+    S.cfgRev = 10;
     if (!S.customKeys || typeof S.customKeys !== 'object' || Array.isArray(S.customKeys)) S.customKeys = {};
     if (!S.customIcons || typeof S.customIcons !== 'object' || Array.isArray(S.customIcons)) S.customIcons = {};
     /* your own power tools (Settings → Power Tools → New power tool): what does not read as one is dropped */
@@ -824,7 +838,7 @@
   }
 
   /* The bottom bar's own buttons, in their order */
-  var BOT_DEFAULTS = ['tool:loadcanvas', 'tool:wf', 'tool:prev', 'tool:seedtoggle', 'tool:bypass', 'tool:zoom', 'tool:apibypass',
+  var BOT_DEFAULTS = ['tool:loadcanvas', 'tool:wf', 'tool:xprompt', 'tool:prev', 'tool:seedtoggle', 'tool:bypass', 'tool:zoom', 'tool:apibypass',
     'tool:swappair', 'tool:magic', 'tool:render'];
   /* set when an emptied bottom bar was mended: the shared library's buttons go back once the libraries load */
   var HB_LIB_FIX = false;
@@ -1007,6 +1021,7 @@
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+    prompt: '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7 8h10"/><path d="M7 12h6"/>',
     guide: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
     paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11v6"/><path d="m9 14 3 3 3-3"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
@@ -6643,6 +6658,603 @@
     hbMenuOpen(HB.wItems.push(it) - 1, anchor);
   }
 
+  /* ---- Extract Prompt: the prompt that made a picture, a clip or EXR frames, as text nodes on the canvas. The file
+     is read as Get Workflow reads it (wfSourceOf, wfRead). In the API prompt saved with it, the text that went into
+     the model is a text encoder's or an API node's prompt, followed back through the string nodes that feed it (a
+     String, a concatenation, a switch). It is positive or negative by its input's own name, else by where its wires
+     go (a sampler's positive or negative). Of a workflow with several outputs, only what is upstream of the one that
+     wrote this file counts. With no API prompt, the canvas workflow's widget values stand in for it ---- */
+  var XP_POS = /^(prompt|positive|positive[ _]prompt|prompt[ _]positive|text|text[ _]positive|text_g|text_l|clip_g|clip_l|t5xxl|llama|user[ _]prompt)$/i;
+  var XP_POS_SURE = /^(positive|positive[ _]prompt|prompt[ _]positive|text[ _]positive)$/i;
+  var XP_NEG = /^(negative|negative[ _]prompt|neg[ _]prompt|prompt[ _]negative|text[ _]negative)$/i;
+  /* text that is not the prompt: a system prompt, trigger words, a mask's words, a file name */
+  var XP_NOT = /system|instruction|trigger|mask|sam\d?_|delim|separator|file|path|url|regex|json|code|script/i;
+  var XP_SAMPLER = /sampler|guider/i;
+  /* a string node's settings, not its text */
+  var XP_SETTING = /^(delimiter|separator|sep|clean_whitespace|whitespace|mode|seed|select|index|switch|boolean|enabled?|find|replace|replace_with|old|new)$/i;
+  /* wires that make a node write its text at run time (an LLM, a caption): what they carry is no text */
+  var XP_NONTEXT = /^(clip|model|unet|vae|image|images|pixels|samples|latent|mask|llm|pipe|conditioning|positive|negative|control_net|clip_vision|audio|video)$/i;
+  var XP_CTRL = /^(fixed|increment|decrement|randomize)$/;
+  var XP_FILE_IN = /^(filename_prefix|filename|filepath|file_path|output_path|path|file|output)$/i;
+  var XP_TYPE = 'PrimitiveStringMultiline';
+
+  function xpLink(nodes, v) {
+    return Array.isArray(v) && v.length === 2 && typeof v[1] === 'number' && v[0] != null
+      && Object.prototype.hasOwnProperty.call(nodes, String(v[0])) ? String(v[0]) : null;
+  }
+
+  function xpTitle(n) {
+    return String((n && n._meta && n._meta.title) || (n && n.class_type) || 'node');
+  }
+
+  /* what this ComfyUI's object_info says of an input: [type, options]; null where it has the node but not that
+     input (a nested one such as model.prompt), undefined where it does not have the node */
+  function xpSpec(type, key) {
+    var d = SRV.types && SRV.types[type];
+    if (!d || !d.input) return undefined;
+    var leaf = wLeaf(key), hit = null;
+    ['required', 'optional'].forEach(function (g) {
+      var o = d.input[g] || {};
+      if (!hit && Array.isArray(o[key])) hit = o[key];
+      if (!hit && Array.isArray(o[leaf])) hit = o[leaf];
+    });
+    return hit;
+  }
+
+  /* an input that takes a prompt: 'pos' or 'neg' by its own name, 'text' where its wires say which, '' for none */
+  function xpKind(type, key) {
+    var leaf = wLeaf(key);
+    if (XP_NOT.test(leaf)) return '';
+    var named = XP_NEG.test(leaf) ? 'neg' : XP_POS_SURE.test(leaf) ? 'pos' : XP_POS.test(leaf) ? 'text' : '';
+    var spec = xpSpec(type, key);
+    if (!spec) return named;
+    if (String(spec[0]) !== 'STRING') return '';
+    if (spec[1] && spec[1].multiline) return named || 'text';
+    return /prompt/i.test(leaf) ? named : '';
+  }
+
+  /* The text a wire carries, followed back through the string nodes. A node that writes its text at run time (an
+     LLM, a captioner) leaves a mark in its place, and its title in `made`: the file does not keep those words */
+  function xpResolve(nodes, v, used, made, depth) {
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number') return String(v);
+    var id = xpLink(nodes, v);
+    if (!id || depth > 24 || used[id] === 2) return '';
+    used[id] = 2;
+    var n = nodes[id], t = String(n.class_type || ''), ins = n.inputs || {}, keys = Object.keys(ins);
+    function back(k) { return xpResolve(nodes, ins[k], used, made, depth + 1); }
+    function done(s) { used[id] = 1; return s; }
+    /* a switch passes the side it is set to */
+    var flag = ('switch' in ins) ? ins['switch'] : ins['boolean'];
+    if ('on_true' in ins || 'on_false' in ins) return done(back(flag === false || !('on_true' in ins) ? 'on_false' : 'on_true'));
+    var pick = typeof ins.select === 'number' ? ins.select : (typeof ins.index === 'number' ? ins.index : null);
+    if (pick != null && /switch|select/i.test(t)) {
+      var hit = keys.filter(function (k) { var m = /(\d+)$/.exec(k); return m && +m[1] === pick && xpLink(nodes, ins[k]); })[0];
+      if (hit) return done(back(hit));
+    }
+    if (/switch/i.test(t)) {
+      var first = keys.filter(function (k) { return !XP_SETTING.test(wLeaf(k)) && xpLink(nodes, ins[k]); })[0];
+      return done(first ? back(first) : '');
+    }
+    /* a node fed an image, a model or a clip writes its text itself */
+    var writes = keys.some(function (k) {
+      if (!xpLink(nodes, ins[k])) return false;
+      var sp = xpSpec(t, k);
+      if (sp) return !Array.isArray(sp[0]) && !/^(STRING|\*|ANY)$/i.test(String(sp[0]));
+      return XP_NONTEXT.test(wLeaf(k));
+    });
+    if (writes) {
+      if (made.indexOf(xpTitle(n)) < 0) made.push(xpTitle(n));
+      return done('« written at run time by ' + xpTitle(n) + ': not kept in the file »');
+    }
+    /* a find and replace */
+    if ('find' in ins && ('replace' in ins || 'replace_with' in ins)) {
+      var base = keys.filter(function (k) { return !XP_SETTING.test(wLeaf(k)); })[0];
+      var rep = 'replace' in ins ? ins.replace : ins.replace_with;
+      var s0 = base ? back(base) : '';
+      return done(typeof ins.find === 'string' && ins.find ? s0.split(ins.find).join(typeof rep === 'string' ? rep : '') : s0);
+    }
+    /* its text, or the texts it joins; a node that keeps its state as JSON ({"text": …}) keeps the text in it. A
+       node that shows text passes on what it is given, not what it showed last time */
+    var shows = /show|display|preview/i.test(t) && keys.some(function (k) { return xpLink(nodes, ins[k]); });
+    var parts = keys.filter(function (k) {
+      var x = ins[k], sp = xpSpec(t, k);
+      if (XP_SETTING.test(wLeaf(k)) || XP_NOT.test(wLeaf(k)) || /_undefined$/.test(k)) return false;
+      if (shows && typeof x === 'string') return false;
+      if (sp && (Array.isArray(sp[0]) || /^(INT|FLOAT|BOOLEAN|COMBO)$/i.test(String(sp[0])))) return false;
+      return typeof x === 'string' || !!xpLink(nodes, x);
+    }).map(function (k) {
+      var s = back(k);
+      if (typeof ins[k] === 'string' && /^\s*\{/.test(s)) {
+        try {
+          var j = JSON.parse(s), w = j && (j.text != null ? j.text : j.prompt != null ? j.prompt : j.value);
+          if (typeof w === 'string') return w;
+        } catch (e) {}
+      }
+      return s;
+    }).filter(function (s) { return s !== ''; });
+    var dl = typeof ins.delimiter === 'string' ? ins.delimiter : (typeof ins.separator === 'string' ? ins.separator : ' ');
+    var words = { none: '', space: ' ', comma: ', ', newline: '\n' };
+    if (Object.prototype.hasOwnProperty.call(words, dl.toLowerCase())) dl = words[dl.toLowerCase()];
+    return done(parts.join(dl.replace(/\\n/g, '\n').replace(/\\t/g, '\t')));
+  }
+
+  /* a node that turns text into something else (a text encoder, an API node): it takes a prompt and a wire that is
+     no text, or it is past one (a ControlNet, a sampler) */
+  function xpEncoder(nodes, id) {
+    var n = nodes[id], t = String((n && n.class_type) || ''), ins = (n && n.inputs) || {};
+    var keys = Object.keys(ins);
+    if (keys.some(function (k) { return /^(positive|negative|conditioning)/i.test(wLeaf(k)) && xpLink(nodes, ins[k]); })) return true;
+    return keys.some(function (k) { return xpKind(t, k); }) && keys.some(function (k) {
+      if (!xpLink(nodes, ins[k])) return false;
+      var sp = xpSpec(t, k);
+      return sp ? !Array.isArray(sp[0]) && !/^(STRING|\*|ANY)$/i.test(String(sp[0])) : XP_NONTEXT.test(wLeaf(k));
+    });
+  }
+
+  /* a node whose outputs are all text (a String, a concatenation, a prompt styler): its words count only where a
+     prompt takes them */
+  function xpStringNode(t) {
+    var d = SRV.types && SRV.types[t];
+    if (d && Array.isArray(d.output) && d.output.length) {
+      return d.output.every(function (o) { return /^(STRING|\*)$/i.test(String(o)); });
+    }
+    return /^(primitive|string|text)|concat|join/i.test(t) && !/encode/i.test(t);
+  }
+
+  /* The outputs (a save node, or one nothing takes from) that wrote this file, by their file name, even one put
+     together by string nodes: what is upstream of them is what made it. Every node when none says */
+  function xpScope(nodes, out, fileName) {
+    var all = {}, name = String(fileName || '').toLowerCase(), best = 0, outs = [];
+    Object.keys(nodes).forEach(function (id) { all[id] = 1; });
+    if (!name) return { scope: all, outs: [] };
+    Object.keys(nodes).forEach(function (id) {
+      var t = String(nodes[id].class_type || ''), d = SRV.types && SRV.types[t];
+      if ((out[id] || []).length && !(d && d.output_node)) return;
+      var ins = nodes[id].inputs || {};
+      Object.keys(ins).forEach(function (k) {
+        if (!XP_FILE_IN.test(wLeaf(k))) return;
+        var b = typeof ins[k] === 'string' ? ins[k] : xpLink(nodes, ins[k]) ? xpResolve(nodes, ins[k], {}, [], 0) : '';
+        b = String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop();
+        b = b.replace(/(%0?\d*d|#+|\$F\d*|@+).*$/i, '').replace(/\.(exr|png|jpe?g|tiff?|dpx|mp4|mov|webm|mkv)$/i, '').replace(/[._\-\s]+$/, '');
+        if (!b) return;
+        var rx = new RegExp('^' + b.toLowerCase().split(/%[^%]*%/).map(function (s) {
+          return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }).join('.*'));
+        if (!rx.test(name)) return;
+        if (b.length > best) { best = b.length; outs = []; }
+        if (b.length === best && outs.indexOf(id) < 0) outs.push(id);
+      });
+    });
+    if (!outs.length) return { scope: all, outs: [] };
+    var scope = {}, q = outs.slice();
+    q.forEach(function (id) { scope[id] = 1; });
+    for (var i = 0; i < q.length; i++) {
+      var ins = nodes[q[i]].inputs || {};
+      Object.keys(ins).forEach(function (k) {
+        var from = xpLink(nodes, ins[k]);
+        if (from && !scope[from]) { scope[from] = 1; q.push(from); }
+      });
+    }
+    return { scope: scope, outs: outs };
+  }
+
+  /* a node whose output is conditioning (a text encoder): its words reach a model only through conditioning wires */
+  function xpCondNode(t) {
+    var d = SRV.types && SRV.types[t];
+    if (d && Array.isArray(d.output) && d.output.length) {
+      return d.output.some(function (o) { return /CONDITIONING/i.test(String(o)); });
+    }
+    return /encode|cond/i.test(t);
+  }
+
+  /* Where a text encoder's conditioning goes, along conditioning wires only (a segmenter's mask is not one): the
+     first sampler or guider it reaches (`at`), and positive or negative by the input it goes into. Not past that
+     input, so a negative that goes on through a video node's outputs stays negative; nothing zeroed out counts.
+     `reached` is false when it never reaches a sampler (a SAM prompt, a detector's words) */
+  var XP_COND_IN = /^(pos|neg|positive|negative|cond|conditioning|guider)|conditioning|_pos(itive)?$|_neg(ative)?$/i;
+  var XP_POS_IN = /^pos(itive)?($|_)|_pos(itive)?$/i, XP_NEG_IN = /^neg(ative)?($|_)|_neg(ative)?$/i;
+  function xpTrace(nodes, out, id, scope) {
+    var q = [[id, true]], seen = {}, pos = false, neg = false, at = null;
+    seen[id] = 1;
+    for (var i = 0; i < q.length && i < 600; i++) {
+      var cur = q[i][0], on = q[i][1];
+      if (i && !at && XP_SAMPLER.test(String(nodes[cur].class_type || ''))) at = cur;
+      (out[cur] || []).forEach(function (e) {
+        var leaf = wLeaf(e.input), go = on;
+        if (!scope[e.to] || !XP_COND_IN.test(leaf)) return;
+        if (go && XP_POS_IN.test(leaf)) { pos = true; go = false; }
+        else if (go && XP_NEG_IN.test(leaf)) { neg = true; go = false; }
+        if (seen[e.to] || /zero_?out/i.test(String(nodes[e.to].class_type || ''))) return;
+        seen[e.to] = 1;
+        q.push([e.to, go]);
+      });
+    }
+    return { role: pos || !neg ? 'pos' : 'neg', at: at, reached: pos || neg || !!at };
+  }
+
+  /* "459:458" is node 458 inside the subgraph that node 459 stands for: the subgraph's name leads */
+  function xpLabel(nodes, wf, id) {
+    var parts = String(id).split(':'), names = [];
+    if (parts.length > 1 && wf && wf.nodes) {
+      var defs = (wf.definitions && wf.definitions.subgraphs) || [], list = wf.nodes;
+      for (var i = 0; i < parts.length - 1; i++) {
+        var hit = null, def = null;
+        (list || []).forEach(function (x) { if (!hit && x && String(x.id) === parts[i]) hit = x; });
+        if (!hit) break;
+        defs.forEach(function (d) { if (!def && d && d.id === hit.type) def = d; });
+        names.push(String(hit.title || (def && def.name) || 'Subgraph'));
+        list = def && def.nodes;
+      }
+    }
+    names.push(xpTitle(nodes[id]));
+    return names.join(' › ');
+  }
+
+  /* A canvas workflow (the UI format) as an API prompt, for what Extract Prompt reads in it: each node's class,
+     title, widget values by name and wires as [from, slot]. Reroutes, Primitives and Set / Get pass their wires on;
+     a subgraph's nodes come in as "instance:inner", wired through its inputs and outputs; a muted or bypassed node
+     is left out */
+  function xpWidgetMap(n) {
+    var vals = n.widgets_values, map = {}, names = [];
+    if (vals && typeof vals === 'object' && !Array.isArray(vals)) {
+      Object.keys(vals).forEach(function (k) { map[k] = vals[k]; });
+      return map;
+    }
+    if (!Array.isArray(vals)) return map;
+    var d = SRV.types && SRV.types[n.type];
+    if (d && d.input) {
+      ['required', 'optional'].forEach(function (g) {
+        var o = d.input[g] || {};
+        Object.keys(o).forEach(function (k) {
+          var sp = o[k], ty = Array.isArray(sp) ? sp[0] : null, op = (Array.isArray(sp) && sp[1]) || {};
+          if ((Array.isArray(ty) || /^(INT|FLOAT|STRING|BOOLEAN|COMBO)$/.test(String(ty))) && !op.forceInput) names.push(k);
+        });
+      });
+    } else {
+      (n.inputs || []).forEach(function (i) { if (i && i.widget && i.widget.name) names.push(i.widget.name); });
+    }
+    /* a text node this ComfyUI does not have: its one string is its text */
+    if (!names.length) {
+      var strs = vals.filter(function (v) { return typeof v === 'string'; });
+      if (strs.length === 1 && /text|string|prompt|primitive/i.test(String(n.type || ''))) map.text = strs[0];
+      return map;
+    }
+    /* a seed's "control after generate" takes a value of its own */
+    var j = 0;
+    names.forEach(function (k) {
+      if (j >= vals.length) return;
+      map[k] = vals[j++];
+      if (typeof map[k] === 'number' && XP_CTRL.test(String(vals[j]))) j++;
+    });
+    return map;
+  }
+
+  function xpFromWorkflow(wf) {
+    var nodes = {}, defs = {};
+    ((wf && wf.definitions && wf.definitions.subgraphs) || []).forEach(function (d) { if (d && d.id) defs[d.id] = d; });
+    function linkList(ls) {
+      var m = {};
+      (ls || []).forEach(function (l) {
+        if (Array.isArray(l)) l = { id: l[0], origin_id: l[1], origin_slot: l[2], target_id: l[3], target_slot: l[4] };
+        if (l && l.id != null) m[l.id] = l;
+      });
+      return m;
+    }
+    /* one graph: its nodes, its links, the prefix of its ids, and what feeds its subgraph inputs (slot → value) */
+    function graph(list, links, pre, feeds, depth) {
+      var byId = {}, outsOf = {};
+      (list || []).forEach(function (n) { if (n && n.id != null) byId[String(n.id)] = n; });
+      /* the value a node's output slot gives: [flat id, slot], or a literal from a Primitive */
+      function from(oid, oslot, hop) {
+        if (hop > 40) return null;
+        if (+oid === -10) return feeds ? feeds[oslot] : null;
+        var n = byId[String(oid)];
+        if (!n || n.mode === 2 || n.mode === 4) return null;
+        var t = String(n.type || '');
+        if (defs[t] && depth < 8) {
+          if (!outsOf[n.id]) outsOf[n.id] = inner(n);
+          return outsOf[n.id][oslot] || null;
+        }
+        if (/^Reroute/.test(t)) {
+          var ri = (n.inputs || [])[0], rl = ri && ri.link != null ? links[ri.link] : null;
+          return rl ? from(rl.origin_id, rl.origin_slot, hop + 1) : null;
+        }
+        if (t === 'PrimitiveNode') return Array.isArray(n.widgets_values) ? n.widgets_values[0] : null;
+        if (/^GetNode$/.test(t)) {
+          var nm = Array.isArray(n.widgets_values) ? n.widgets_values[0] : '', set = null;
+          Object.keys(byId).forEach(function (k) {
+            var s = byId[k];
+            if (!set && /^SetNode$/.test(String(s.type)) && Array.isArray(s.widgets_values) && s.widgets_values[0] === nm) set = s;
+          });
+          var si = set && (set.inputs || [])[0], sl = si && si.link != null ? links[si.link] : null;
+          return sl ? from(sl.origin_id, sl.origin_slot, hop + 1) : null;
+        }
+        return [pre + n.id, oslot];
+      }
+      /* a subgraph instance: its nodes, fed by its own inputs (matched by name: the instance may show fewer) or by
+         the values of its widgets, which follow the subgraph's widget inputs in order; it gives back what reaches
+         its outputs */
+      function inner(inst) {
+        var d = defs[inst.type], f = {}, vals = Array.isArray(inst.widgets_values) ? inst.widgets_values : [], j = 0;
+        (d.inputs || []).forEach(function (di, s) {
+          var name = di && di.name, ii = null;
+          (inst.inputs || []).forEach(function (x) { if (!ii && x && x.name === name) ii = x; });
+          var l = ii && ii.link != null ? links[ii.link] : null;
+          var isW = /^(INT|FLOAT|STRING|BOOLEAN|COMBO)$/i.test(String((di && di.type) || ''));
+          if (l) f[s] = from(l.origin_id, l.origin_slot, 0);
+          else if (isW && j < vals.length) f[s] = vals[j];
+          if (isW && j < vals.length) {
+            j++;
+            if (typeof vals[j - 1] === 'number' && XP_CTRL.test(String(vals[j]))) j++;
+          }
+        });
+        return graph(d.nodes, linkList(d.links), pre + inst.id + ':', f, depth + 1);
+      }
+      var gives = {};
+      (list || []).forEach(function (n) {
+        if (!n || n.id == null || n.mode === 2 || n.mode === 4) return;
+        var t = String(n.type || '');
+        if (defs[t] && depth < 8) { if (!outsOf[n.id]) outsOf[n.id] = inner(n); return; }
+        if (/^(Reroute|PrimitiveNode|GetNode|SetNode|Note|MarkdownNote)/.test(t) || +n.id < 0) return;
+        var ins = xpWidgetMap(n);
+        (n.inputs || []).forEach(function (i) {
+          var l = i && i.link != null ? links[i.link] : null;
+          if (!l || !i.name) return;
+          var v = from(l.origin_id, l.origin_slot, 0);
+          if (v != null) ins[i.name] = v;
+          else if (!(i.widget && ins[i.name] != null)) delete ins[i.name];
+        });
+        nodes[pre + n.id] = { class_type: t, inputs: ins, _meta: { title: n.title || (SRV.types && SRV.types[t] && SRV.types[t].display_name) || t } };
+      });
+      /* what this graph gives its instance's outputs: the links into its output node (-20) */
+      Object.keys(links).forEach(function (k) {
+        var l = links[k];
+        if (+l.target_id === -20) gives[l.target_slot] = from(l.origin_id, l.origin_slot, 0);
+      });
+      return gives;
+    }
+    graph(wf && wf.nodes, linkList(wf && wf.links), '', null, 0);
+    return nodes;
+  }
+
+  /* What the file's metadata m ({ workflow, prompt }) says of the prompt: groups of { label, pos: [text], neg:
+     [text] }, one per sampler or API node, and notes for the status line */
+  function xpFind(m, fileName) {
+    var fromUi = !(m.prompt && typeof m.prompt === 'object' && Object.keys(m.prompt).length);
+    var raw = fromUi ? (m.workflow ? xpFromWorkflow(m.workflow) : {}) : m.prompt, nodes = {}, out = {};
+    Object.keys(raw || {}).forEach(function (k) {
+      var n = raw[k];
+      if (n && typeof n === 'object' && n.class_type) nodes[String(k)] = n;
+    });
+    Object.keys(nodes).forEach(function (id) {
+      var ins = nodes[id].inputs || {};
+      Object.keys(ins).forEach(function (k) {
+        var f = xpLink(nodes, ins[k]);
+        if (f) (out[f] = out[f] || []).push({ to: id, input: k });
+      });
+    });
+    var sc = xpScope(nodes, out, fileName), scope = sc.scope, used = {}, made = [], found = [];
+    Object.keys(nodes).forEach(function (id) {
+      if (!scope[id]) return;
+      var n = nodes[id], t = String(n.class_type || ''), ins = n.inputs || {};
+      Object.keys(ins).forEach(function (k) {
+        var kind = xpKind(t, k);
+        if (!kind) return;
+        /* a sampler this ComfyUI does not know: its positive is a wire from a text encoder, not text */
+        var src = xpLink(nodes, ins[k]);
+        if (src && kind !== 'text' && xpEncoder(nodes, src)) return;
+        var u = {}, mk = [];
+        var text = xpResolve(nodes, ins[k], u, mk, 0);
+        found.push({ id: id, key: k, kind: kind, text: String(text || '').trim(), made: mk, used: u });
+      });
+    });
+    /* a prompt that feeds nothing made nothing (a Save Text of an API node's task id, a Show Text), so it takes no
+       other node with it; a node whose text another prompt takes is part of that one */
+    found = found.filter(function (f) { return (out[f.id] || []).some(function (e) { return scope[e.to]; }); });
+    found.forEach(function (f) { Object.keys(f.used).forEach(function (k) { used[k] = 1; }); });
+    found = found.filter(function (f) { return !used[f.id] && !xpStringNode(String(nodes[f.id].class_type || '')); });
+    var groups = [], byWhere = {}, emptyNeg = false;
+    found.forEach(function (f) {
+      var tr = xpCondNode(String(nodes[f.id].class_type || '')) ? xpTrace(nodes, out, f.id, scope) : null;
+      /* an encoder whose words go to a detector or a segmenter, not to a model */
+      if (tr && !tr.reached) return;
+      var role = f.kind === 'neg' ? 'neg' : f.kind === 'pos' ? 'pos' : tr ? tr.role : 'pos';
+      if (!f.text) { if (role === 'neg') emptyNeg = true; return; }
+      f.made.forEach(function (x) { if (made.indexOf(x) < 0) made.push(x); });
+      var w = (tr && tr.at) || f.id;
+      var g = byWhere[w];
+      if (!g) { g = byWhere[w] = { where: w, label: xpLabel(nodes, m.workflow, w), pos: [], neg: [] }; groups.push(g); }
+      if (g[role].indexOf(f.text) < 0) g[role].push(f.text);
+    });
+    /* samplers given the same words are one prompt, under both names */
+    var merged = [];
+    groups.forEach(function (g) {
+      var same = null;
+      merged.forEach(function (h) {
+        if (!same && h.pos.join('\u0000') === g.pos.join('\u0000') && h.neg.join('\u0000') === g.neg.join('\u0000')) same = h;
+      });
+      if (same) { if (same.labels.indexOf(g.label) < 0) same.labels.push(g.label); }
+      else { g.labels = [g.label]; merged.push(g); }
+    });
+    /* two samplers of one name are told apart by their node ids */
+    var seen = {};
+    merged.forEach(function (g) { g.labels.forEach(function (l) { seen[l] = (seen[l] || 0) + 1; }); });
+    merged.forEach(function (g) {
+      g.label = g.labels.map(function (l) { return seen[l] > 1 ? l + ' #' + String(g.where).split(':').pop() : l; }).join(', ');
+    });
+    return {
+      groups: merged, emptyNeg: emptyNeg, made: made, fromUi: fromUi,
+      outs: sc.outs.map(function (id) { return xpLabel(nodes, m.workflow, id); }),
+      nodes: Object.keys(nodes).length
+    };
+  }
+
+  /* A PNG's text chunks by key (tEXt and uncompressed iTXt; a compressed one only by its key), to say who wrote a
+     picture that carries no ComfyUI prompt */
+  function xpPngTexts(buf) {
+    var b = new Uint8Array(buf), out = {}, dv = new DataView(buf), dec = new TextDecoder('utf-8'), p = 8;
+    if (b.length < 8 || b[0] !== 137 || b[1] !== 80 || b[2] !== 78 || b[3] !== 71) return null;
+    while (p + 8 <= b.length) {
+      var len = dv.getUint32(p), st = p + 8;
+      var type = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]);
+      if (st + len > b.length) break;
+      if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
+        var z = st;
+        while (z < st + len && b[z] !== 0) z++;
+        var key = dec.decode(b.subarray(st, z)), v = z + 1, val = '';
+        if (type === 'tEXt') val = dec.decode(b.subarray(v, st + len));
+        else if (type === 'iTXt' && b[v] === 0) {
+          var nul = 0;
+          v += 2;
+          while (v < st + len && nul < 2) { if (b[v] === 0) nul++; v++; }
+          val = dec.decode(b.subarray(v, st + len));
+        }
+        out[key] = val;
+      }
+      if (type === 'IEND') break;
+      p = st + len + 4;
+    }
+    return out;
+  }
+
+  /* Automatic1111 / Forge / Fooocus-style "parameters": the prompt, then "Negative prompt: …", then "Steps: …" */
+  function xpA1111(text) {
+    var s = String(text || ''), cut = s.search(/\n(Steps|Sampler|Seed|Size|Model|CFG scale): /);
+    var head = cut >= 0 ? s.slice(0, cut) : s, at = head.search(/(^|\n)Negative prompt: ?/);
+    var pos = (at >= 0 ? head.slice(0, at) : head).trim();
+    var neg = at >= 0 ? head.slice(at).replace(/^\n?Negative prompt: ?/, '').trim() : '';
+    return pos || neg ? { groups: [{ label: 'parameters', labels: ['parameters'], pos: pos ? [pos] : [], neg: neg ? [neg] : [] }],
+      emptyNeg: false, made: [], fromUi: false, outs: [], nodes: 0 } : null;
+  }
+
+  /* Why a file gave no prompt, said the way an artist reads it */
+  function xpWhyNone(r, m, name) {
+    if (r.outs.length) {
+      var all = xpFind(m, '');
+      var n = 0;
+      all.groups.forEach(function (g) { n += g.pos.length + g.neg.length; });
+      return 'nothing upstream of its ' + r.outs[0] + ' takes a prompt: it was not made from one (a loaded picture saved as it is, an upscale, a mask)'
+        + (n ? ' · the workflow\'s ' + n + (n === 1 ? ' prompt' : ' prompts') + ' made its other outputs' : '');
+    }
+    if (!r.nodes) return name + ' carries no prompt: only its canvas layout, with no nodes';
+    return 'its workflow takes no prompt: no text encoder, no API node with a prompt'
+      + (r.fromUi ? ' (read from the canvas workflow: the file keeps no API prompt)' : '');
+  }
+
+  /* The nodes, beside the source node: one String (Multiline) per prompt (a Note where this ComfyUI has none),
+     titled by its role and the sampler or API node it went into; positive green, negative red; stacked at the first
+     free place to the right, selected. The caller makes it one Ctrl+Z */
+  function xpPlace(r, node) {
+    var c = getCanvas(), g = getGraph(), LG = litegraph();
+    var type = hasType(XP_TYPE) ? XP_TYPE : (hasType('Note') ? 'Note' : '');
+    if (!g || !type) throw new Error(g ? 'this ComfyUI has neither String (Multiline) nor Note' : 'there is no canvas');
+    var items = [];
+    r.groups.forEach(function (gr) {
+      var word = gr.neg.length ? 'Positive' : 'Prompt';
+      gr.pos.forEach(function (t, i) { items.push({ neg: false, title: word + (gr.pos.length > 1 ? ' ' + (i + 1) : '') + ' · ' + gr.label, text: t }); });
+      gr.neg.forEach(function (t, i) { items.push({ neg: true, title: 'Negative' + (gr.neg.length > 1 ? ' ' + (i + 1) : '') + ' · ' + gr.label, text: t }); });
+    });
+    var TH = (LG && LG.NODE_TITLE_HEIGHT) || 30, vb = node ? visBox(node) : null;
+    var at = vb ? [vb.x + vb.w + 60, vb.y] : pasteAnchor(c), y = at[1], made = [];
+    var green = HB_SWATCHES.filter(function (s) { return s.name === 'Green'; })[0];
+    var red = HB_SWATCHES.filter(function (s) { return s.name === 'Red'; })[0];
+    items.forEach(function (it) {
+      var n = createNodeOrSubgraph(type, [at[0], y], true);
+      if (!n) return;
+      var w = widgetNamed(n, 'value') || widgetNamed(n, 'text') || ((n.widgets || []).filter(function (x) { return typeof x.value === 'string'; })[0]);
+      if (w) {
+        try { w.value = it.text; } catch (e) {}
+        try { if (w.callback) w.callback(it.text, null, n); } catch (e) {}
+      }
+      n.title = it.title;
+      var sw = it.neg ? red : green;
+      if (sw) { n.color = sw.color; n.bgcolor = sw.bgcolor; }
+      var lines = 0;
+      it.text.split('\n').forEach(function (l) { lines += Math.max(1, Math.ceil(l.length / 58)); });
+      var sz = [420, Math.max(110, Math.min(420, 56 + lines * 17))];
+      try { if (typeof n.setSize === 'function') n.setSize(sz); else n.size = sz; } catch (e) { n.size = sz; }
+      made.push(n);
+      y += sz[1] + TH + 24;
+    });
+    if (!made.length) throw new Error('this ComfyUI did not make a ' + type + ' node');
+    /* the stack as one block, moved to where nothing else stands */
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    made.forEach(function (n) {
+      var b = hbTitledBox(n);
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    });
+    var mv = hbFreeMove(g, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, made);
+    if (mv.dx || mv.dy) made.forEach(function (n) { nodeMoveTo(n, n.pos[0] + mv.dx, n.pos[1] + mv.dy); });
+    try {
+      if (c && typeof c.deselectAll === 'function') c.deselectAll();
+      if (c && c.selectNodes) c.selectNodes(made);
+    } catch (e) {}
+    try { g.setDirtyCanvas(true, true); } catch (e) {}
+    return { nodes: made, type: type };
+  }
+
+  function xpDone(r, name, node) {
+    var placed = null;
+    try { placed = hbOneStep(function () { return xpPlace(r, node); }); } catch (e) {
+      setStatus('error', 'Extract Prompt: ' + msgOf(e));
+      return;
+    }
+    var np = 0, nn = 0;
+    r.groups.forEach(function (g) { np += g.pos.length; nn += g.neg.length; });
+    var what = r.groups.length > 1 ? (np + nn) + ' prompts of ' + r.groups.length + ' samplers / API nodes'
+      : (nn ? 'positive + negative' : (np > 1 ? np + ' prompts' : 'its prompt'));
+    var notes = [];
+    if (r.emptyNeg && !nn) notes.push('its negative was empty');
+    if (r.made.length) notes.push(r.made.join(', ') + ' wrote part of it at run time: not kept in the file');
+    if (r.fromUi) notes.push('read from the canvas workflow: the file keeps no API prompt');
+    if (placed.type !== XP_TYPE) notes.push('as Notes: this ComfyUI has no String (Multiline)');
+    setStatus('ok', '✎ ' + name + ' · ' + what + ' · ' + placed.nodes.length
+      + (placed.nodes.length === 1 ? ' node' : ' nodes') + ' beside it, selected' + (notes.length ? ' · ' + notes.join(' · ') : ''));
+    hbAdded(placed.nodes, 'tool:xprompt');
+  }
+
+  /* A file with no ComfyUI metadata: a PNG may still say who wrote it (A1111's parameters are read as its prompt) */
+  function xpNoMeta(src, node, err) {
+    var plain = 'Extract Prompt: ' + msgOf(err);
+    if (!src.url || src.clip) { setStatus('error', plain); return; }
+    fetch(src.url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (buf) {
+      var t = buf ? xpPngTexts(buf) : null;
+      if (!t) { setStatus('error', plain); return; }
+      if (t.parameters) {
+        var a = xpA1111(t.parameters);
+        if (a) { xpDone(a, src.name + ' (A1111 / Forge parameters, not ComfyUI)', node); return; }
+      }
+      var keys = Object.keys(t), sw = t.Software || t.software || t.Creator || '';
+      setStatus('error', 'Extract Prompt: ' + src.name + (keys.length
+        ? ' was not made by ComfyUI' + (sw ? ' (written by ' + String(sw).slice(0, 60) + ')' : '') + ': it keeps no prompt, only ' + keys.slice(0, 4).join(', ')
+        : ' has no metadata at all: never written, or stripped (a re-save, a screenshot, a chat app)'));
+    }).catch(function () { setStatus('error', plain); });
+  }
+
+  /* The press: the prompt of what the node shows, as text nodes beside it */
+  function actExtractPrompt(node) {
+    var src = wfSourceOf(node);
+    if (!src) {
+      setStatus('error', 'Extract Prompt: this node shows no PNG or clip, and reads no EXR frames');
+      return;
+    }
+    setStatus('ok', '… Reading the prompt of ' + src.name);
+    return Promise.all([wfRead(src), probe().catch(function () { return null; })]).then(function (res) {
+      var m = res[0] || {};
+      if (typeof m.prompt === 'string') {
+        try { m.prompt = JSON.parse(m.prompt.replace(/("(?:[^"\\]|\\.)*")|-?\bInfinity\b|\bNaN\b/g, function (x, s) { return s || 'null'; })); } catch (e) { m.prompt = null; }
+      }
+      /* the file the sidecar or the clip was read from names the save that wrote it; the node's file is what is shown */
+      var r = xpFind(m, m.name || src.name);
+      if (!r.groups.length) {
+        setStatus('error', 'Extract Prompt: ' + src.name + ' · ' + xpWhyNone(r, m, src.name));
+        return;
+      }
+      xpDone(r, src.name, node);
+    }, function (err) { xpNoMeta(src, node, err); });
+  }
+
   /* ---------------------------------------------------------------------
    * 10. NODE COLOR PALETTE & NATIVE NODE ACTIONS
    * --------------------------------------------------------------------- */
@@ -10523,6 +11135,7 @@
       mkvid:      { id: 'mkvid',      icon: 'video',      label: 'Create Video',   kbd: '',  fn: function () { addCreateVideo(node); } },
       savevid:    { id: 'savevid',    icon: 'save',       label: 'Save Video',     kbd: '',  fn: function () { addSaveVideo(node); } },
       wf:         { id: 'wf',         icon: 'subgraph',   label: 'Get Workflow',   kbd: '',  stayOpen: true, fn: function () { actGetWorkflow(node); } },
+      xprompt:    { id: 'xprompt',    icon: 'prompt',     label: 'Extract Prompt', kbd: '',  fn: function () { actExtractPrompt(node); } },
       seed:       { id: 'seed',       icon: 'seed',       label: 'Copy Seed',      kbd: '',  fn: function () { actExtractSeed(node); } },
       cropedit:   { id: 'cropedit',   icon: 'lupa',       label: 'Visual Crop',    kbd: 'Z', fn: function () { cropEditOpen(node); } },
       paintedit:  { id: 'paintedit',  icon: 'paint',      label: 'Paint Studio',   kbd: 'Z', fn: function () { paintEditOpen(node); } },
@@ -10762,6 +11375,7 @@
     copywf: 'useCopyWf',
     replicate: 'useReplicate',
     wf: 'useGetWf',
+    xprompt: 'useExtractPrompt',
     phist: 'usePromptHistory',
     hold: 'useHold'
   };
@@ -10867,7 +11481,7 @@
       }
       if (stOn && !stFirst) ids.push('stitch');
       if (k === 'load') {
-        ids.push('wf', 'seed');
+        ids.push('wf', 'xprompt', 'seed');
       }
     }
     return ids.filter(function (id) {
@@ -10896,7 +11510,7 @@
     }
     if (node && tid === 'prev' && imageOutSlot(node) < 0 && !isPreviewNode(node)) return 'works on nodes with an image output';
     if (tid === 'maskprev' && !hasMaskToShow(node)) return 'works on an alpha (OCIO Read), the Painter, or a node that makes a mask';
-    if (tid === 'wf' && !wfSourceOf(node)) return 'works on a node showing a PNG or a clip, or reading EXR frames (OCIO Read)';
+    if ((tid === 'wf' || tid === 'xprompt') && !wfSourceOf(node)) return 'works on a node showing a PNG or a clip, or reading EXR frames (OCIO Read)';
     if (tid === 'phist' && !phWidget(node)) return 'works on a prompt node';
     if (node && tid === 'seedtoggle' && !seedControls(node).length) return 'works on nodes with a seed';
     if (tid === 'loadcanvas' && !(hbHasImage(node) || isPreviewNode(node) || outKind(node) === 'save')) {
@@ -12028,7 +12642,7 @@
       var mt = getMasterTools(node);
       var allToolIds = [
         'crop', 'stitch', 'stitchupd', 'rsz', 'flip', 'paint', 'maskprev', 'cmp', 'saveimg', 'prev', 'loadcanvas',
-        'gvc', 'batch', 'mkvid', 'savevid', 'wf', 'seed', 'lupa', 'phist', 'label',
+        'gvc', 'batch', 'mkvid', 'savevid', 'wf', 'xprompt', 'seed', 'lupa', 'phist', 'label',
         'rename', 'reroute', 'set', 'addget', 'bypass', 'mute', 'render', 'swappair', 'magic', 'apibypass', 'zoom', 'arrange', 'seedtoggle'
       ];
       var allToolsList = allToolIds.filter(hbToolOn).map(function (id) { return mt[id]; }).filter(Boolean);
@@ -20931,6 +21545,8 @@
       tip: 'On a node showing a picture or a clip (Load Image, Preview / Save Image, Load Video, Save Video), or an OCIO Read: reads the workflow that made it, from the PNG ComfyUI wrote, the clip\'s own metadata or the _ui.json saved next to EXR frames. Open in a new canvas puts it in a tab of its own and leaves yours as it is; Insert into this workflow adds its nodes beside the node, selected, and nothing already here changes. A file read by its path (an OCIO Read, EXR frames) needs Hotbox\'s Python side, on the computer running ComfyUI.' },
     { uid: 'tool:copywf', icon: 'copy', name: 'Copy Workflow', keys: 'click', desc: 'The whole workflow to the clipboard',
       tip: 'Copies the whole workflow, exactly as Export saves it, to the clipboard: paste it into a chat or a .json file, or press Ctrl+V on any ComfyUI canvas to open it there. Works from any node or from the bare canvas.' },
+    { uid: 'tool:xprompt', icon: 'prompt', name: 'Extract Prompt', keys: 'click', desc: 'The prompt that made a picture or a clip, as text nodes beside it',
+      tip: 'On a node showing a picture or a clip (Load Image, Preview / Save Image, Load Video, Save Video), or an OCIO Read of EXR frames: reads the prompt that made it, from the same metadata as Get Workflow, and puts it beside the node as String (Multiline) nodes you can wire into any prompt: Positive in green, Negative in red, each titled with the sampler or API node it went into (a Seedream, a Nano Banana, a KSampler inside a subgraph). Text that came from string nodes (a String, a concatenation, a switch) is put back together; several samplers give one set each. Of a workflow with several saves, only what made this file counts. A prompt an LLM wrote at run time is not in the file, and the node says so. A PNG from A1111 or Forge gives its parameters\' prompt; a file with no prompt says why. One Ctrl+Z takes a press back.' },
     { uid: 'tool:replicate', icon: 'copy', name: 'Replicate', keys: 'A → B, C…', desc: 'Copies of the selection, each with its own letter',
       tip: 'Select a group (with its label) or any nodes and choose how many copies: they stack below or to the right, and each one moves the letter on (A → B, C, D…) in its group titles, labels, Set / Get names, texts and file names (Save Video, Save EXR, OCIO Read / Write, Crop_A_v → Crop_B_v). A file picked from a list moves on when that file is there (jacket_A.png → jacket_B.png). Every name that moves is listed first and can be switched off; numbers (IMAGE_1 → IMAGE_2) can be switched on. Wires coming in from outside stay plugged into the same nodes, and one Ctrl+Z takes all the copies back.' },
     { uid: 'tool:hold', icon: 'hold', name: '8n+1 Hold', keys: 'OCIO Read', desc: 'Pad a sequence to 8n+1 frames by holding its last frame, for LTX and Seedance',
