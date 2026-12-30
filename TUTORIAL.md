@@ -1,6 +1,6 @@
 # Hotbox tutorial
 
-Nine short steps, from your first key press to saved buttons that snap together like modules. Every animation is a
+Twenty-two short steps, from your first key press to saved buttons that snap together like modules. Every animation is a
 real-time recording of Hotbox in ComfyUI (Nodes 2.0); nothing is sped up. Install Hotbox first ([README](README.md#-installation)).
 
 The names used below: the **Dock** is the numbered row on top, the **Context bar** the row of actions under it, the
@@ -101,6 +101,8 @@ Needs [KJNodes](https://github.com/kijai/ComfyUI-KJNodes) or Easy-Use (their Set
 4. On the bare canvas, the left card lists a Get for every bus, dropped where you opened the hotbox.
 5. On ComfyUI 1.62 or newer you can skip the Set / Get nodes: point at a node (or select some) and press **Named Links** in the bottom bar. Its wires become ComfyUI's named links: the wire is hidden, and the output's name shows at both ends. Hover a name to see its wire; right-click it to rename, or to show the wire again. One <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the press back, and **Replicate** moves the letter in these names too (`plate_A` → `plate_B`).
 
+![Named Links pressed over a Load Image: its wires become a name at both ends, renamed plate_A, and the replicated group reads plate_B](docs/tutorial/08-named-links.gif)
+
 ## 9. Your library of saved buttons
 
 ![Group two buttons, find one in the drawer, drag it onto the canvas](docs/tutorial/09-saved-buttons-library.gif)
@@ -191,6 +193,8 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 3. **Insert into this workflow** adds its nodes beside the node, at a free place, selected.
 4. Only the prompt? **Extract Prompt**, beside Get Workflow in the bottom bar, puts the text that made it beside the node, as text nodes you can wire into a prompt box: positive in green, negative in red, each titled with the sampler or API node it went into. It reads the same files as Get Workflow (PNGs, clips, EXR frames), and when there is no prompt to find, the status line says why. One <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes them back.
 
+![Extract Prompt on a Load Image that shows a PNG ComfyUI wrote: its positive and negative come in beside it as green and red text nodes, and the positive is wired into a CLIP Text Encode](docs/tutorial/16-extract-prompt.gif)
+
 ## 17. Find and replace in the Magnifier
 
 ![The Magnifier's search button: dusk found four times, Enter steps through them; Ctrl+H, first light, Replace, then All](docs/tutorial/17-find-and-replace.gif)
@@ -225,6 +229,8 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 
 ## 20. ComfyUI's own commands on a bar
 
+![O in the hotbox opens the drawer's ComfyUI tab; minimap filters it, and Canvas Toggle Minimap dragged onto the bottom bar becomes Minimap: a click turns the minimap on, and the button is lit while it is on; right-click it, give it the key Y, and Y in the hotbox turns the minimap off](docs/tutorial/20-comfyui-commands.gif)
+
 1. With the hotbox open, press <kbd>O</kbd> (or pick the drawer's **ComfyUI** tab): every command ComfyUI has, with its own name and icon, grouped. Type to filter: `link` finds the link commands, `minimap` the minimap.
 2. Drag one onto any bar. A switch such as **Toggle Minimap** is lit while it is on.
 3. **Right-click it → Key** and press a key: that key runs the command while the hotbox is open.
@@ -234,11 +240,23 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 
 ## 21. Walk the tree with [ and ]
 
+![Save Image selected; \[ three times climbs through Set / Get to VAE Decode, the KSampler and the VAE Encode on its latent; Shift+\[ goes to its model, positive and negative; \] twice goes back down the way it came, Shift+\] on to Preview Image, and . brings back the first view](docs/tutorial/21-walk-the-tree.gif)
+
 1. Select a node, close the hotbox, and press <kbd>[</kbd>: the node that feeds it is selected and the camera slides to it, at the same zoom. Press <kbd>[</kbd> again to climb one node higher. On a KSampler it climbs the `latent_image` wire, the main pipe.
 2. <kbd>Shift</kbd>+<kbd>[</kbd> takes that step again by the KSampler's next input instead: its model, then its positive, then its negative.
 3. <kbd>]</kbd> goes back down the wire you came up, one node a press; from anywhere else, <kbd>]</kbd> goes down to the node it feeds, and <kbd>Shift</kbd>+<kbd>]</kbd> to the next one.
 4. <kbd>.</kbd> brings back your view from before the walk.
 5. It goes through Reroutes, from a Get to its Set, along named and hidden links, and out of a subgraph to the graph around it. The status line says each step: `↓ Save Image, through Set / Get “plate” · 2 of 3 fed by VAE Decode`.
+
+## 22. Pad a sequence to 8n+1 frames
+
+![8n+1 Hold in the hotbox over an OCIO Read of 50 frames that feeds an LTX subgraph and an OCIO Write: end_frame 1057, edge_mode hold, the title 57 f (50 + 7 held), the Frame Range Limit 57 and the Write's last frame 1050; the button is lit, and pressed again it puts the Read back to its 50 frames](docs/tutorial/22-8n1-hold.gif)
+
+1. Video models such as LTX and Seedance want 8n+1 frames: 9, 17, 25… 49, 57. Open the hotbox over an **OCIO Read** of a sequence and press **8n+1 Hold**, first in its context bar. It works on the selected Reads, or on the one under the hotbox.
+2. `end_frame` goes up to the next 8n+1 and `edge_mode` to `hold`, so the last real frame repeats: 50 frames read as 57, 50 real + 7 held. A title such as `[50 f 1001-1050 @ 24 fps = 2.08 s]` follows: `[57 f 1001-1057 (50 + 7 held) @ 24 fps = 2.38 s]`.
+3. An **LTX** subgraph below takes the new count in its **Frame Range Limit**. An **OCIO Write** below that writes to the end (`last_frame` 0, **auto_range** off) writes only the 50 real frames; a Write with its own last frame stays as it is. Under a **Seedance** the Writes are left alone, and no hold goes past the reference video it takes (15 s; 30 s on 2.5).
+4. The button is lit on a Read that holds: press it again and the Read goes back to its real frames, and the Writes to their own last frame. One <kbd>Ctrl</kbd>+<kbd>Z</kbd> also takes a press back.
+5. A movie cannot hold, and a count that is 8n+1 already is left as it is; the status line says so. More in [Power Tools](docs/REFERENCE.md#power-tools).
 
 ---
 
