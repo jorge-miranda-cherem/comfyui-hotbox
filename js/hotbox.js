@@ -30,7 +30,7 @@
     hbMods: '',
     hbHold: false,          /* false = toggle on press, true = hold & release */
     hbStyle: 'classic',     /* 'classic' (Compact: Fluid look, bars only), 'pro' (Fluid glass cards) or 'quiet' (native panels) */
-    hbDockCat: 'models',    /* category shortcut at the end of the dock: 'models' | 'tools' | 'subs' | 'search' | 'none' */
+    hbDockCat: 'models',    /* category shortcut at the end of the dock: 'models' | 'tools' | 'subs' | 'search' | 'cmds' | 'none' */
     hbEditAnim: 'none',     /* edit-mode idle animation: 'none' (still) | 'outline' | 'tilt' | 'float' | 'jiggle' */
     hbScrim: true,          /* Fluid: soft canvas dim behind the hotbox (never blurred) */
     hbBlur: true,           /* Fluid & Compact: frosted glass behind bars and cards (costly without a GPU: off = plain panels) */
@@ -1045,7 +1045,9 @@
     gCamera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
     gBolt: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
     expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
-    wand: '<path d="M21.6 3.6 20.4 2.4a1.2 1.2 0 0 0-1.7 0L2.4 18.6a1.2 1.2 0 0 0 0 1.7l1.3 1.3a1.2 1.2 0 0 0 1.7 0L21.6 5.4a1.2 1.2 0 0 0 0-1.8"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/>'
+    wand: '<path d="M21.6 3.6 20.4 2.4a1.2 1.2 0 0 0-1.7 0L2.4 18.6a1.2 1.2 0 0 0 0 1.7l1.3 1.3a1.2 1.2 0 0 0 1.7 0L21.6 5.4a1.2 1.2 0 0 0 0-1.8"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/>',
+    /* a ComfyUI command whose own icon does not draw here (⌘) */
+    cmd: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>'
   };
 
   function ico(name, size) {
@@ -1157,6 +1159,12 @@
       '.shb-btn-pri,.shb-btn-amber,.shb-btn-teal,.shb-btn-purple{background:var(--shb-bg-elev);border-color:var(--shb-border);color:#f0f0f0}',
       '.shb-btn-pri:hover,.shb-btn-amber:hover,.shb-btn-teal:hover,.shb-btn-purple:hover{background:var(--shb-bg-hover);border-color:var(--shb-border-hover);color:#ffffff}',
       '.shb-btn-on{background:#2d3542;border-color:var(--shb-accent);color:#ffffff}',
+      /* a ComfyUI command's own icon (a masked Lucide icon or an icon font) where Hotbox draws its line icons */
+      '.shb-cico{display:inline-flex;align-items:center;justify-content:center;flex:none;font-style:normal;line-height:1;vertical-align:middle}',
+      '.shb-cico::before{line-height:1}',
+      /* a ComfyUI switch that is on (the minimap shown, Focus Mode, a side panel open) is lit */
+      '.shb-wrap .shb-btn.shb-cmd-on,.shb-bed .shb-btn.shb-cmd-on{background:rgba(100,168,240,.18);border-color:rgba(100,168,240,.55);box-shadow:inset 0 0 0 1px rgba(100,168,240,.35)}',
+      '.shb-wrap .shb-btn.shb-cmd-on:not(.shb-tinted) > .shb-ico,.shb-bed .shb-btn.shb-cmd-on:not(.shb-tinted) > .shb-ico{color:#a9cdfb}',
       '.shb-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:17px;padding:0 5px;border-radius:4px;background:#2b2b2b;border:1px solid #444444;color:#b0b0b0;font:600 10.5px/1 Inter,system-ui,sans-serif}',
       '.shb-ibtn{width:30px;height:28px;border-radius:6px;border:0;background:transparent;display:grid;place-items:center;color:#888;cursor:pointer;padding:0}',
       '.shb-ibtn .shb-ico{color:inherit}',
@@ -1164,6 +1172,9 @@
       '.shb-fluid .shb-drawer .shb-btn-row.shb-qsel{background:rgba(255,255,255,.1)}',
       '.shb-src{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 10px/1 Inter,system-ui,sans-serif;color:#8a8a8a;opacity:.85}',
       '.shb-inbar{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:6px;font:700 11px/1 Inter,system-ui,sans-serif;color:#64a8f0;background:rgba(100,168,240,.14)}',
+      /* a hundred commands in one list: the rows keep their height and the list scrolls */
+      '.shb-list > .shb-cmd-keep{flex-shrink:0}',
+      '.shb-cmd-st{display:inline-grid;place-items:center;height:18px;padding:0 6px;border-radius:6px;font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.03em;text-transform:uppercase;color:#a9cdfb;box-shadow:inset 0 0 0 1px rgba(100,168,240,.45)}',
       '.shb-drawer-sec{padding:6px 10px 4px;font:600 11px/1.2 Inter,system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:#64a8f0}',
       /* the node search's memory: a bar for how much you add a node, a star to put it first */
       '.shb-drawer .shb-btn-row{position:relative}',
@@ -11225,6 +11236,7 @@
     if (n && isCropNode(n) && !typing) { cropEditOpen(n); return; }
     if (n && isPainterNode(n) && !typing) { paintEditOpen(n); return; }
     if (n && isBoxNode(n) && !typing) { boxEditOpen(n); return; }
+    if (n && !typing && !(t && t.ta) && hbCmdEditOpen(n)) return;
     if (t && (t.ta || t.w)) { lupaOpen(t); return; }
     if (n) {
       var w = lupaWidget(n);
@@ -11248,7 +11260,7 @@
     left: 0,
     right: 0,
     hub: false,
-    drawer: '',        /* '' | 'addcustom' | 'tools' | 'models' | 'subs' | 'search' */
+    drawer: '',        /* '' | 'addcustom' | 'tools' | 'models' | 'subs' | 'search' | 'cmds' */
     customTarget: 'add', /* 'add' | 'tools' | 'bot' */
     customTab: 'nodes',  /* 'nodes' | 'tools' | 'models' | 'subs' */
     editMode: false,
@@ -11853,6 +11865,210 @@
   /* A node button leads with a plus; these nodes have an icon of their own, so on a bar of icons they read as one */
   var NODE_ICONS = { MaskPreview: 'maskPreview' };
 
+  /* ---- ComfyUI's own commands as buttons: 'cmd:<id>'. What ComfyUI's menus, keybindings and command palette run
+     is registered as a command (an id, a label, an icon, for a switch its state) in app.extensionManager.command,
+     so any of them can be a Hotbox button: what a new ComfyUI adds goes on a bar, with a key of its own, with no
+     new Hotbox. They are read each time (an extension may register one later). A ComfyUI without that command
+     (an older one, or the extension that adds it is not there) draws the button dimmed, and a press only says so.
+     Nothing here throws ---- */
+  function hbCmdStore() {
+    try {
+      var app = getApp(), c = app && app.extensionManager && app.extensionManager.command;
+      return c && typeof c.execute === 'function' ? c : null;
+    } catch (e) { return null; }
+  }
+
+  function hbCmdVal(v) {
+    try { v = typeof v === 'function' ? v() : v; } catch (e) { v = ''; }
+    return v == null ? '' : v;
+  }
+
+  /* every command this ComfyUI registered, or null where it lists none (an old ComfyUI) */
+  function hbCmdAll() {
+    var c = hbCmdStore(), list = null, out = [];
+    try { list = c && c.commands; } catch (e) { list = null; }
+    if (!list || typeof list.length !== 'number') return null;
+    try {
+      for (var i = 0; i < list.length; i++) if (list[i] && typeof list[i].id === 'string') out.push(list[i]);
+    } catch (e) {}
+    return out;
+  }
+
+  function hbCmdGet(id) {
+    var all = hbCmdAll() || [];
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
+
+  /* a label still in its translation key ('localMcp.title') says nothing */
+  function hbCmdText(v) {
+    var s = '';
+    try { s = String(hbCmdVal(v) || '').replace(/\s+/g, ' ').trim(); } catch (e) { s = ''; }
+    return /^[\w-]+(\.[\w-]+)+$/.test(s) ? '' : s;
+  }
+
+  /* a name for a command this ComfyUI does not have, from its id: 'Comfy.3DViewer.Open3DViewer' → 'Open 3D Viewer' */
+  function hbCmdGuess(id) {
+    var last = String(id || '').split('.').pop() || String(id || '');
+    return last.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/([0-9A-Z])([A-Z][a-z])/g, '$1 $2').trim() || String(id || '');
+  }
+
+  /* What a command shows. `long`: its own label (the list and the tips). `short`: the name on a bar, the shorter
+     one ComfyUI's menu gives it ("Minimap" for "Canvas Toggle Minimap"), when that still says what it does. `on`:
+     a switch's state (true / false), null for a command that is no switch. `sel`: it acts on the selection */
+  function hbCmdInfo(c) {
+    var id = String((c && c.id) || '');
+    var long = hbCmdText(c && c.label), menu = hbCmdText(c && c.menubarLabel), tip = hbCmdText(c && c.tooltip);
+    long = long || menu || hbCmdGuess(id);
+    var short = menu && menu.length < long.length && (/toggle/i.test(long) || /\s/.test(menu)) ? menu : long;
+    var icon = '';
+    try { icon = String(hbCmdVal(c && c.icon) || '').trim(); } catch (e) { icon = ''; }
+    if (!/^[\w\-\[\]:./ ]{1,80}$/.test(icon)) icon = '';
+    var on = null;
+    try { if (c && typeof c.active === 'function') on = !!c.active(); } catch (e) { on = null; }
+    return {
+      id: id, long: long, short: short, icon: icon, on: on,
+      tip: tip && tip !== long && tip !== short ? tip : '',
+      sel: /Selected|Selection/.test(id + ' ' + long),
+      graph: !!(c && c.mutatesGraph),
+      src: String((c && c.source) || '')
+    };
+  }
+
+  /* ComfyUI draws a command's icon from a class of its own stylesheet (Lucide's 'icon-[lucide--map]', PrimeIcons'
+     'pi pi-tags', 'mdi …', an extension's class). A class that draws nothing in this page gets Hotbox's ⌘ */
+  var HB_CMD_ICO_OK = {};
+  function hbCmdIcoOk(cls) {
+    if (!cls) return false;
+    if (Object.prototype.hasOwnProperty.call(HB_CMD_ICO_OK, cls)) return HB_CMD_ICO_OK[cls];
+    var ok = false;
+    try {
+      var i = document.createElement('i');
+      i.className = cls;
+      i.style.cssText = 'position:fixed;left:-99px;top:-99px;font-size:20px;visibility:hidden;pointer-events:none';
+      document.body.appendChild(i);
+      var cs = getComputedStyle(i), bf = getComputedStyle(i, '::before');
+      var mask = cs.webkitMaskImage || cs.maskImage || 'none', glyph = bf && bf.content;
+      ok = (mask && mask !== 'none') || (cs.backgroundImage && cs.backgroundImage !== 'none') ||
+        (!!glyph && glyph !== 'none' && glyph !== 'normal' && glyph !== '""') || i.offsetWidth > 0;
+      i.parentNode.removeChild(i);
+    } catch (e) { ok = false; }
+    HB_CMD_ICO_OK[cls] = ok;
+    return ok;
+  }
+
+  function hbCmdIco(cls, size) {
+    var s = size || 15;
+    if (!hbCmdIcoOk(cls)) return ico('cmd', s);
+    /* a font icon fills its em box, a masked one has the 24-grid's margin, like Hotbox's own */
+    var fs = /^(pi|mdi)\b/.test(cls) ? Math.round(s * 0.86) : s;
+    return '<i class="shb-ico shb-cico ' + esc(cls) + '" style="width:' + s + 'px;height:' + s + 'px;font-size:' + fs + 'px" aria-hidden="true"></i>';
+  }
+
+  /* the icon a bar item leads with: a command's is ComfyUI's own */
+  function hbItemIco(it, size) {
+    return it && it.kind === 'cmd' ? hbCmdIco(it.cIcon, size) : ico((it && it.icon) || 'plus', size);
+  }
+
+  /* actions keep the start of the bottom bar: Hotbox's tools and ComfyUI's commands */
+  function hbActKind(k) { return k === 'tool' || k === 'cmd'; }
+  function hbActUid(u) { return /^(tool|cmd):/.test(String(u || '')); }
+
+  /* Runs one. A command for "the selected nodes" takes the node the hotbox opened on when nothing is selected
+     (as Group does); one that changes the graph is one Ctrl+Z. What goes wrong is said in the status line */
+  function hbCmdRun(id, node) {
+    var store = hbCmdStore(), cmd = store ? hbCmdGet(id) : null;
+    if (!cmd) { setStatus('error', hbCmdGuess(id) + ': not in this ComfyUI'); return; }
+    var ci = hbCmdInfo(cmd), p = null;
+    function failed(err) { setStatus('error', ci.short + ': ' + (msgOf(err) || 'it did not run')); }
+    try {
+      if (ci.sel && node && !selNodes().length) {
+        var c = getCanvas();
+        if (c && c.selectNodes) c.selectNodes([node]);
+      }
+    } catch (e) {}
+    try {
+      p = ci.graph ? hbOneStep(function () { return store.execute(id); }) : store.execute(id);
+    } catch (e) { failed(e); return; }
+    if (p && typeof p.then === 'function') p.then(null, failed);
+  }
+
+  /* Alt+Z on a node Hotbox has no studio for opens ComfyUI's own editor, when this ComfyUI has one for it:
+     Create Layered Image the Layer Editor, Load 3D and Preview 3D the 3D viewer (ComfyUI adds that one once a
+     3D node is on the canvas). Its command works on one selected node, so the node is selected alone first */
+  var HB_CMD_EDITORS = [
+    { re: /^ImageCompositor$/, id: 'Comfy.LayerEditor.OpenLayerEditor' },
+    { re: /^(Load3D|Preview3D)(Advanced)?$/, id: 'Comfy.3DViewer.Open3DViewer' }
+  ];
+  function hbCmdEditOpen(n) {
+    var t = String((n && (n.comfyClass || n.type)) || ''), id = null;
+    for (var i = 0; i < HB_CMD_EDITORS.length && !id; i++) if (HB_CMD_EDITORS[i].re.test(t)) id = HB_CMD_EDITORS[i].id;
+    if (!id || !hbCmdStore() || !hbCmdGet(id)) return false;
+    try {
+      var c = getCanvas();
+      if (c && c.selectNodes) c.selectNodes([n]);
+    } catch (e) {}
+    hbCmdRun(id, n);
+    return true;
+  }
+
+  /* What the list leaves out, as it makes no sense from the hotbox: signing in and out, the help and community
+     links, the start screen's search, the widget under the pointer (the hotbox covers it), a developer's tools,
+     and the Mask Editor's own keys (they work inside the editor; opening it stays). A button made before still runs */
+  var HB_CMD_SKIP = /^(Comfy\.User\.|Comfy\.Help\.|Comfy\.ContactSupport$|Comfy\.Onboarding\.|Comfy\.ToggleHelpCenter$|Comfy\.NewTabStart\.|Comfy\.Dev\.|Comfy\.Graph\.ToggleWidgetPromotion$|Comfy\.MaskEditor\.(?!OpenMaskEditor$))|\.(ShowHelp|OpenHelpBrowser|Help)$/;
+
+  /* The list's sections, by what a command does (read from its id, first match wins). A command of an extension
+     goes under the extension's name; one that fits none, under More */
+  var HB_CMD_SECS = [
+    { name: 'Links', re: /Link/ },
+    { name: 'Editors', re: /Editor|Viewer|Clipspace/ },
+    { name: 'Selection', re: /Selected|Selection|^Comfy\.Graph\.|^Comfy\.Subgraph\.|^Comfy\.Canvas\.(Resize|SelectAll|CopySelected|PasteFromClipboard)/ },
+    { name: 'Workflow', re: /Workflow|^Comfy\.(Undo|Redo|BrowseTemplates|PublishSubgraph)$/ },
+    { name: 'Run', re: /^Comfy\.(Queue(?!\.ToggleOverlay)|Interrupt$|ClearPendingTasks$|Memory\.|RefreshNodeDefinitions$)/ },
+    { name: 'View', re: /^Comfy\.Canvas\.|^Comfy\.(ToggleTheme|ToggleCanvasInfo|ToggleLinear)$|^Workspace\.ToggleFocusMode$|^Experimental\./ },
+    { name: 'Panels', re: /^Workspace\.|^Comfy\.(ShowSettingsDialog|Queue\.ToggleOverlay|ToggleQPOV2)$/ },
+    { name: 'Manager', re: /Manager/ }
+  ];
+  var HB_CMD_ORDER = ['Selection', 'Links', 'View', 'Panels', 'Editors', 'Workflow', 'Run', 'Manager'];
+
+  function hbCmdSec(id) {
+    var head = String(id).split('.')[0];
+    if (head && !/^(Comfy|Workspace|Experimental)$/.test(head)) return head.replace(/([a-z])([A-Z])/g, '$1 $2');
+    for (var i = 0; i < HB_CMD_SECS.length; i++) if (HB_CMD_SECS[i].re.test(id)) return HB_CMD_SECS[i].name;
+    return 'More';
+  }
+
+  /* ComfyUI's own shortcut for it, for the tip: 'Alt+Shift+M' */
+  function hbCmdCombo(c) {
+    try {
+      var kb = c && c.keybinding, k = kb && kb.combo;
+      if (!k || !k.key) return '';
+      var key = String(k.key).length === 1 ? String(k.key).toUpperCase() : String(k.key);
+      return (k.ctrl ? 'Ctrl+' : '') + (k.alt ? 'Alt+' : '') + (k.shift ? 'Shift+' : '') + key;
+    } catch (e) { return ''; }
+  }
+
+  /* The commands the list offers, in sections (or, with a name typed, best match first): null where this ComfyUI
+     lists none */
+  function hbCmdList(q) {
+    var all = hbCmdAll();
+    if (!all) return null;
+    var rows = [];
+    all.forEach(function (c) {
+      if (HB_CMD_SKIP.test(c.id)) return;
+      var ci = hbCmdInfo(c);
+      ci.uid = 'cmd:' + c.id;
+      ci.sec = hbCmdSec(c.id);
+      ci.combo = hbCmdCombo(c);
+      rows.push(ci);
+    });
+    if (q) return hbRankBy(rows, q, function (r) { return [r.long, r.short, r.sec, r.id]; });
+    function rank(s) { var i = HB_CMD_ORDER.indexOf(s); return i >= 0 ? i : (s === 'More' ? 99 : 50); }
+    return rows.map(function (r, i) { return { r: r, i: i }; })
+      .sort(function (a, b) { return rank(a.r.sec) - rank(b.r.sec) || (a.r.sec < b.r.sec ? -1 : a.r.sec > b.r.sec ? 1 : 0) || a.i - b.i; })
+      .map(function (x) { return x.r; });
+  }
+
   /* Resolve any bar item uid ('model:...', 'node:...', 'tool:...', 'tpl:...') into a unified renderable & executable
      item. `loose` (a power tool dragged in from Settings) skips the "only where it applies" filter. A tool the
      user placed on a bar themselves (hbKeep) is never hidden: where it does not apply it comes back with `off`,
@@ -11904,6 +12120,26 @@
         cls: t.cls || '',
         stayOpen: !!t.stayOpen,
         run: t.fn
+      };
+    }
+
+    if (u.indexOf('cmd:') === 0) {
+      var cId = u.slice(4), cmd = hbCmdGet(cId), ci = cmd ? hbCmdInfo(cmd) : null;
+      var gone = ci ? '' : 'not in this ComfyUI';
+      var cName = ci ? ci.short : hbCmdGuess(cId);
+      return {
+        uid: u,
+        kind: 'cmd',
+        id: cId,
+        off: gone,
+        on: !!(ci && ci.on),
+        label: customLbl || cName,
+        title: (ci ? ci.long + (ci.tip ? ' · ' + ci.tip : '') : cName + ' · ' + gone) + ' · ComfyUI command' + (ci && ci.on ? ' · on' : ''),
+        icon: 'cmd',
+        cIcon: ci ? ci.icon : '',
+        kbd: '',
+        cls: ci && ci.on ? 'shb-cmd-on' : '',
+        run: function () { hbCmdRun(cId, node); }
       };
     }
 
@@ -12252,7 +12488,7 @@
     return k.length <= 1 ? k.toUpperCase() : k.charAt(0).toUpperCase() + k.slice(1);
   }
 
-  var HB_KEY_BUILTIN = { f: 'opens Search', n: 'opens the image / video kit', a: 'opens Models & APIs', u: 'opens Subgraphs', '+': 'opens the + menu',
+  var HB_KEY_BUILTIN = { f: 'opens Search', n: 'opens the image / video kit', a: 'opens Models & APIs', u: 'opens Subgraphs', o: 'opens ComfyUI Commands', '+': 'opens the + menu',
     '=': 'opens the + menu', p: 'steps the seed mode', l: 'adds a label', f2: 'renames the node', r: 'adds a reroute', s: 'adds a Set bus',
     g: 'groups the selection', v: 'is Load in Canvas', t: 'adds a preview', b: 'bypasses the node', m: 'mutes the node', k: 'bypasses every API node',
     z: 'opens the Magnifier', '.': 'frames the selection', w: 'swaps two nodes', x: 'is Save as Button', c: 'runs the first button of the context bar' };
@@ -12876,7 +13112,7 @@
     if (ownKey && numKey) numKey = ownKey;
     var kbdStr = numKey ? String(numKey) : (ownKey || item.kbd || '');
     var isTpl = item.kind === 'template';
-    var isPin = (barName === 'bot' && item.kind !== 'tool') || isTpl;
+    var isPin = (barName === 'bot' && !hbActKind(item.kind)) || isTpl;
     var btnCls = 'shb-btn ' + (barName === 'add' ? 'shb-fav' : (isPin ? 'shb-pin' : (barName === 'bot' ? 'shb-act' : 'shb-tool'))) + (isTpl ? ' shb-tpl' : '');
     if (barName === 'tools' && /^(cropedit|paintedit|boxedit|lupa)$/.test(item.id)) btnCls += ' shb-btn-primary';
     if (item.id === 'apibypass') btnCls += ' shb-danger';
@@ -12891,11 +13127,11 @@
        Not in a group's list, which reads as a list, and not where the name says what a press will do (Seed: fixed,
        a Get's bus, a crop ratio). Saved buttons, groups and nodes share one icon each, so they keep their name;
        a node with an icon of its own (Preview Mask) goes by its icon like a tool */
-    var iconOnly = !!S.hbIconsOnly && isLead && (item.kind === 'tool' || item.ownIcon) && !grpId && !/^(seedtoggle$|get_|ar_)/.test(item.id);
+    var iconOnly = !!S.hbIconsOnly && isLead && (hbActKind(item.kind) || item.ownIcon) && !grpId && (item.kind === 'cmd' || !/^(seedtoggle$|get_|ar_)/.test(item.id));
     if (iconOnly) btnCls += ' shb-ionly';
     var lead = numKey ? '<span class="shb-num">' + esc(kbdStr) + '</span>'
       : (isTpl ? tplIcoHTML(item.uid, hbLeadSz())
-        : (isPin ? '<i class="shb-pin-dot"></i>' : ico(item.icon || 'plus', hbLeadSz())));
+        : (isPin ? '<i class="shb-pin-dot"></i>' : hbItemIco(item, hbLeadSz())));
     var hint = isTpl ? 'Drag onto the canvas to drop it there · Hold to edit'
       : (isPin ? 'Drag out of the bar to unpin · Hold to edit' : 'Hold to edit · Drag out of the bar to remove');
     var tint = barTintAttrs(item.uid);
@@ -12932,6 +13168,7 @@
           '<button type="button" data-hb-drawer-tab="tools" style="flex:1;justify-content:center"' + (d === 'tools' ? ' class="shb-on"' : '') + '>Tools</button>' +
           '<button type="button" data-hb-drawer-tab="models" style="flex:1;justify-content:center"' + (d === 'models' ? ' class="shb-on"' : '') + '>Models</button>' +
           '<button type="button" data-hb-drawer-tab="subs" style="flex:1;justify-content:center"' + (d === 'subs' ? ' class="shb-on"' : '') + '>Subgraphs</button>' +
+          '<button type="button" data-hb-drawer-tab="cmds" style="flex:1;justify-content:center" title="ComfyUI\'s own commands (O)"' + (d === 'cmds' ? ' class="shb-on"' : '') + '>ComfyUI</button>' +
         '</span>' +
         '<div class="shb-drawer-hint">Drag onto any bar or the + to pin · Click to add</div>' +
       '</div>';
@@ -13019,6 +13256,35 @@
               '</span>' +
             '</button>';
           }).join('') : '<div style="padding:10px;color:#888888">No matching models found</div>') +
+        '</div>' +
+      '</div>';
+    }
+
+    if (d === 'cmds') {
+      /* ComfyUI's own commands, by what they do, each with ComfyUI's icon: a click runs it, a drag puts it on a bar */
+      var cl = hbCmdList(q), lastSec = '';
+      return '<div class="shb-drawer">' +
+        '<div class="shb-card-hd"><span>ComfyUI Commands</span><span>' + (cl ? cl.length : 0) + '</span></div>' +
+        drawerTabsHTML +
+        '<input class="shb-search" data-hb-q value="' + esc(HB.q) + '" placeholder="Filter ComfyUI commands…">' +
+        '<div class="shb-list">' +
+          (cl && cl.length ? cl.map(function (r) {
+            var head = '';
+            if (!q && r.sec !== lastSec) {
+              head = (lastSec ? '<div class="shb-sep shb-cmd-keep"></div>' : '') + '<div class="shb-drawer-sec shb-cmd-keep">' + esc(r.sec) + '</div>';
+              lastSec = r.sec;
+            }
+            var inBar = allPinned.indexOf(r.uid) >= 0;
+            return head + '<button type="button" class="shb-btn shb-btn-row shb-cmd-keep" data-hb-run="' + esc(r.uid) + '" data-drawer-uid="' + esc(r.uid) + '" title="' +
+                esc(r.long + (r.tip ? ' · ' + r.tip : '') + (r.combo ? ' · ' + r.combo + ' in ComfyUI' : '') + ' · Drag to any bar to pin · Click to run') + '" style="cursor:grab">' +
+              '<span style="display:inline-flex;align-items:center;gap:8px;min-width:0">' + hbCmdIco(r.icon, 15) +
+                '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.long) + '</span></span>' +
+              '<span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">' +
+                (r.on ? '<span class="shb-cmd-st">on</span>' : '') +
+                (inBar ? '<span class="shb-inbar">✓</span>' : '') +
+              '</span>' +
+            '</button>';
+          }).join('') : '<div style="padding:10px;color:#888888">' + (!cl ? 'This ComfyUI lists no commands' : 'No command matches “' + esc(HB.q) + '”') + '</div>') +
         '</div>' +
       '</div>';
     }
@@ -13387,7 +13653,7 @@
      place the button would keep, so the line is never drawn there */
   function hbBotClamp(slot, box, before) {
     if (!box || box.getAttribute('data-hb-bar') !== 'bot' || !box.classList.contains('shb-bar-items')) return before;
-    var isTool = (slot.getAttribute('data-hb-uid') || '').indexOf('tool:') === 0;
+    var isTool = hbActUid(slot.getAttribute('data-hb-uid'));
     var kids = Array.prototype.filter.call(box.children, function (k) { return k !== slot; });
     var bi = before ? kids.indexOf(before) : kids.length;
     if (bi < 0) bi = kids.length;
@@ -13396,7 +13662,7 @@
       if (k.classList.contains('shb-vsep')) { sep = i; return; }
       var u = k.getAttribute && k.getAttribute('data-hb-uid');
       if (!u) return;
-      if (u.indexOf('tool:') === 0) lastTool = i;
+      if (hbActUid(u)) lastTool = i;
       else if (i < firstPin) firstPin = i;
     });
     if (isTool) {
@@ -14933,7 +15199,8 @@
     search: { icon: 'search', label: 'All Nodes', short: 'All Nodes', key: 'F' },
     tools: { icon: 'crop', label: 'Image / Video Kit', short: 'Kit', key: 'N' },
     models: { icon: 'star', label: 'Models & APIs', short: 'Models', key: 'A' },
-    subs: { icon: 'subgraph', label: 'Subgraphs', short: 'Subgraphs', key: 'U' }
+    subs: { icon: 'subgraph', label: 'Subgraphs', short: 'Subgraphs', key: 'U' },
+    cmds: { icon: 'cmd', label: 'ComfyUI Commands', short: 'ComfyUI', key: 'O' }
   };
 
   function hbDockCat() {
@@ -15074,11 +15341,11 @@
 
     /* BOTTOM ZONE: action bar (actions, then pinned nodes, then the drop gap) + the standalone "+"
        with its category dial beside it; and under them, in edit mode only, the edit bar */
-    var actItems = botItems.filter(function (it) { return it.kind === 'tool'; });
-    var pinItems = botItems.filter(function (it) { return it.kind !== 'tool'; });
+    var actItems = botItems.filter(function (it) { return hbActKind(it.kind); });
+    var pinItems = botItems.filter(function (it) { return !hbActKind(it.kind); });
     var dialHTML = '<div class="shb-dial"><div class="shb-dial-in">' +
       '<div class="shb-dial-hd">' + (fl ? 'Add & Customize' : 'add') + '</div>' +
-      rowsHTML(['search', 'tools', 'models', 'subs'].map(function (c) {
+      rowsHTML(['search', 'tools', 'models', 'subs', 'cmds'].map(function (c) {
         var k = HB_CATS[c];
         return rowHTML('data-hb-dial="' + c + '"', k.icon, k.label, k.key, HB.drawer === c);
       })) +
@@ -15113,7 +15380,7 @@
     var catMenuHTML = HB.catMenu
       ? '<div class="shb-zone shb-zone-catmenu" data-zone="catmenu"><div class="shb-catmenu">' +
           '<div class="shb-dial-hd">' + (fl ? 'Dock shortcut' : 'dock shortcut') + '</div>' +
-          rowsHTML(['models', 'tools', 'subs', 'search', 'none'].map(function (c) {
+          rowsHTML(['models', 'tools', 'subs', 'search', 'cmds', 'none'].map(function (c) {
             var k = HB_CATS[c] || { icon: 'collapse', label: 'Hide shortcut' };
             return rowHTML('data-hb-catset="' + c + '"', k.icon, k.label, (c || 'none') === (dc || 'none') ? '✓' : '', (c || 'none') === (dc || 'none'));
           })) +
@@ -16144,7 +16411,7 @@
         y0: e.clientY,
         active: false,
         fired: false,
-        isPin: (wrap.getAttribute('data-hb-bar') === 'bot' && wUid.indexOf('tool:') !== 0) || wUid.indexOf('tpl:') === 0,
+        isPin: (wrap.getAttribute('data-hb-bar') === 'bot' && !hbActUid(wUid)) || wUid.indexOf('tpl:') === 0,
         timer: HB.editMode ? 0 : setTimeout(function () {
           if (!LP_DRAG || LP_DRAG.wrap !== wrap || !HB.el) return;
           LP_DRAG.timer = 0;
@@ -18482,7 +18749,7 @@
     try {
       if (bar === 'add') return items.map(function (it, i) { return renderBarItemHTML(it, 'add', i < 9 ? i + 1 : 0); }).join('');
       if (bar === 'tools') return items.map(function (it) { return renderBarItemHTML(it, 'tools', 0); }).join('');
-      var acts = items.filter(function (it) { return it.kind === 'tool'; }), pins = items.filter(function (it) { return it.kind !== 'tool'; });
+      var acts = items.filter(function (it) { return hbActKind(it.kind); }), pins = items.filter(function (it) { return !hbActKind(it.kind); });
       return acts.map(function (it) { return renderBarItemHTML(it, 'bot', 0); }).join('') +
         (acts.length && pins.length ? '<span class="shb-vsep"></span>' : '') +
         pins.map(function (it) { return renderBarItemHTML(it, 'bot', 0); }).join('');
@@ -18529,6 +18796,12 @@
     if (!c) return;
     if (!S[k] || typeof S[k] !== 'object') S[k] = {};
     S[k][c.key] = list;
+  }
+
+  /* a command's own icon in the editor (Hotbox's ⌘ where ComfyUI has no such command) */
+  function brwCmdIco(uid, size) {
+    var c = hbCmdGet(String(uid).slice(4));
+    return hbCmdIco(c ? hbCmdInfo(c).icon : '', size);
   }
 
   function brwPillTint(uid) {
@@ -18717,9 +18990,9 @@
     if (BRW.bar === 'bot' && /^tpl:/.test(uid)) return;
     var name = hbUidLabel(uid), bar = BRW.bar;
     /* in the bottom bar the tools keep the start: what is not a tool goes no nearer than the first pin */
-    if (bar === 'bot' && !/^tool:/.test(uid) && before && /^tool:/.test(before)) {
+    if (bar === 'bot' && !hbActUid(uid) && before && hbActUid(before)) {
       before = '';
-      list.forEach(function (u) { if (!before && !/^tool:/.test(u)) before = u; });
+      list.forEach(function (u) { if (!before && !hbActUid(u)) before = u; });
     }
     brwCommit('baradd', 'putting "' + name + '" on the bar', function () {
       var to = before ? list.indexOf(before) : -1;
@@ -19075,14 +19348,17 @@
   function brwMatch(uid, q) {
     if (!q) return true;
     var tp = /^tpl:/.test(uid) ? tplById(uid.slice(4)) : null;
-    return (hbUidLabel(uid) + ' ' + brwNodeNames(tp).join(' ')).toLowerCase().indexOf(q) >= 0;
+    var more = '';
+    /* a command answers to its whole label and its id too */
+    if (/^cmd:/.test(uid)) { var cc = hbCmdGet(uid.slice(4)); more = ' ' + uid.slice(4) + (cc ? ' ' + hbCmdInfo(cc).long : ''); }
+    return (hbUidLabel(uid) + ' ' + brwNodeNames(tp).join(' ') + more).toLowerCase().indexOf(q) >= 0;
   }
 
   function brwCardHTML(uid, lane, q) {
     var tp = /^tpl:/.test(uid) ? tplById(uid.slice(4)) : null;
     var sub = tp ? brwNodeNames(tp).slice(0, 3).join(' · ')
-      : (/^tool:/.test(uid) ? 'Hotbox tool' : (/^model:/.test(uid) ? 'Model' : 'Node'));
-    var icon = tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 13) : (hbGlyphOf(uid) || '✦')) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 13);
+      : (/^tool:/.test(uid) ? 'Hotbox tool' : (/^cmd:/.test(uid) ? 'ComfyUI command' : (/^model:/.test(uid) ? 'Model' : 'Node')));
+    var icon = tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 13) : (hbGlyphOf(uid) || '✦')) : (/^cmd:/.test(uid) ? brwCmdIco(uid, 13) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 13));
     var key = hbKeyName(hbKeyFor(uid));
     var on = BRW.sel && BRW.sel.id === uid;
     return '<div class="shb-bed-card' + (on ? ' shb-on' : '') + (brwMatch(uid, q) ? '' : ' shb-dim') + '" data-bed-card="' + esc(uid) + '" data-bed-lane="' + esc(lane) + '" style="--shb-tint:' + esc(brwTint(uid)) + '">' +
@@ -19119,7 +19395,7 @@
               (bar === 'bot' && it.kind === 'tool' ? ' · in the hotbox it shows where it applies' : '')) + '">' +
             renderBarItemHTML(it, bar, bar === 'add' && num <= 9 ? num : 0) + rm + '</span>';
         }
-        if (bar === 'bot' && it && it.kind !== 'tool') pins += html;
+        if (bar === 'bot' && it && !hbActKind(it.kind)) pins += html;
         else acts += html;
       });
     } catch (e) {}
@@ -19139,11 +19415,16 @@
     var ptl = ptAll();
     var pts = ptl.filter(function (pt) { return hbToolOn(pt.uid.slice(5)); }).map(function (pt) { return pt.uid; });
     if (pts.length) tabs.push({ id: 'pt', label: 'Power tools', n: pts.filter(function (u) { return have.indexOf(u) >= 0; }).length + ' of ' + pts.length });
+    /* ComfyUI's own commands, on any bar */
+    var cmdU = [];
+    try { cmdU = (hbCmdList('') || []).map(function (r) { return r.uid; }); } catch (e) { cmdU = []; }
+    if (cmdU.length) tabs.push({ id: 'cmds', label: 'ComfyUI', n: cmdU.length });
     var found = [];
     if (q) {
       ptl.forEach(function (pt) {
         if (hbToolOn(pt.uid.slice(5)) && (pt.name + ' ' + pt.desc + ' ' + pt.keys).toLowerCase().indexOf(q) >= 0) found.push(pt.uid);
       });
+      try { (hbCmdList(q) || []).slice(0, 16).forEach(function (r) { if (found.indexOf(r.uid) < 0) found.push(r.uid); }); } catch (e) {}
       var hit = null;
       try { hit = brwMore(q); } catch (e) { hit = null; }
       if (hit) hit.uids.forEach(function (u) { if (found.indexOf(u) < 0) found.push(u); });
@@ -19151,7 +19432,7 @@
     }
     var want = (q && BRW.addFound !== false) ? 'found' : (BRW.addTab[bar] || '');
     var cur = tabs.filter(function (t) { return t.id === want; })[0] || tabs[0] || null;
-    var uids = !cur ? [] : (cur.id === 'found' ? found : (cur.id === 'pt' ? pts : more.uids));
+    var uids = !cur ? [] : (cur.id === 'found' ? found : (cur.id === 'pt' ? pts : (cur.id === 'cmds' ? cmdU : more.uids)));
     /* a name typed narrows the tab in view too */
     if (q && cur && cur.id !== 'found') uids = uids.filter(function (u) { return found.indexOf(u) >= 0 || brwMatch(u, q); });
     return { tabs: tabs, cur: cur ? cur.id : '', uids: uids, have: have, q: q };
@@ -19161,11 +19442,11 @@
     var it = null;
     try { it = resolveBarItem(u, null, true, BRW.bar); } catch (e) { it = null; }
     if (!it) return '';
-    var word = { model: 'Model', node: 'Node', tool: 'Hotbox tool', template: 'Saved button', group: 'Group' };
+    var word = { model: 'Model', node: 'Node', tool: 'Hotbox tool', cmd: 'ComfyUI command', template: 'Saved button', group: 'Group' };
     return '<span class="shb-bed-chip' + (on ? ' shb-on' : '') + '" data-bed-chip="' + esc(u) + '" ' + (on ? 'data-bed-rm' : 'data-bed-add') + '="' + esc(u) + '"' +
-      ' title="' + esc(it.label + (it.kind === 'tool' && it.kbd ? ' (' + it.kbd + ')' : '') + ' · ' + (word[it.kind] || 'Button') + ' · ' +
+      ' title="' + esc((it.kind === 'cmd' ? it.title.replace(/ · ComfyUI command/, '') : it.label + (it.kind === 'tool' && it.kbd ? ' (' + it.kbd + ')' : '')) + ' · ' + (word[it.kind] || 'Button') + ' · ' +
         (on ? 'on this bar: click to take it off' : 'click to put it on this bar, or drag it to a place on it')) + '">' +
-      (it.kind === 'tool' ? ico(it.icon || 'tools', 13) : '<i style="background:' + esc(brwPillTint(u)) + '"></i>') +
+      (it.kind === 'tool' ? ico(it.icon || 'tools', 13) : (it.kind === 'cmd' ? hbItemIco(it, 13) : '<i style="background:' + esc(brwPillTint(u)) + '"></i>')) +
       '<span>' + esc(it.label) + '</span><u>' + (on ? '✓' : '+') + '</u></span>';
   }
 
@@ -19308,7 +19589,7 @@
       var where = brwWhere(uid), curCtx = brwCtx();
       return '<div class="shb-bed-ibody" style="--shb-tint:' + esc(brwTint(uid)) + '">' +
         '<div class="shb-bed-f"><div class="shb-bed-cap">Button' + (tp && tp.lib ? ' <small>from ' + esc(tp.libLabel || 'a shared library') + (tp.canDelete ? '' : ' · read-only') + '</small>' : '') + '</div>' +
-          '<div class="shb-bed-name"><span class="shb-bed-ico">' + (tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 14) : glyph) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 14)) + '</span>' +
+          '<div class="shb-bed-name"><span class="shb-bed-ico">' + (tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 14) : glyph) : (/^cmd:/.test(uid) ? brwCmdIco(uid, 14) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 14))) + '</span>' +
             '<input type="text" data-bed-name spellcheck="false" value="' + esc(hbUidLabel(uid)) + '"></div></div>' +
         '<div class="shb-bed-f"><div class="shb-bed-lab"><span>Color</span></div>' + brwSwatchesHTML(uid) + '</div>' +
         (tp ? '<div class="shb-bed-f"><div class="shb-bed-lab"><span>Icon</span></div>' + hbGiconsHTML(hbGiconOn(uid), 'data-bed-icon') + '</div>' : '') +
@@ -19497,10 +19778,10 @@
     /* in the bottom bar the tools keep the start: a tool goes no further than the last of them, and what is
        pinned no nearer than the first pin */
     if (BRW.bar !== 'add' && BRW.bar !== 'tools') {
-      var isT = /^tool:/.test(uid), firstPin = '';
-      bar.forEach(function (u) { if (!firstPin && u !== uid && !/^tool:/.test(u)) firstPin = u; });
-      if (isT && (!before || !/^tool:/.test(before))) before = firstPin;
-      else if (!isT && before && /^tool:/.test(before)) before = firstPin;
+      var isT = hbActUid(uid), firstPin = '';
+      bar.forEach(function (u) { if (!firstPin && u !== uid && !hbActUid(u)) firstPin = u; });
+      if (isT && (!before || !hbActUid(before))) before = firstPin;
+      else if (!isT && before && hbActUid(before)) before = firstPin;
       if (before === uid || (before || '') === (bar[at + 1] || '')) return;
     }
     brwCommit('order', 'moving "' + hbUidLabel(uid) + '" along the bar', function () {
@@ -23124,7 +23405,7 @@
           HB.custKeys[kl]();
           return;
         }
-        var cardDrawer = { f: 'search', n: 'tools', a: 'models', u: 'subs' }[kl];
+        var cardDrawer = { f: 'search', n: 'tools', a: 'models', u: 'subs', o: 'cmds' }[kl];
         if (cardDrawer) {
           hbEat(e);
           hbTogglePlus(cardDrawer);

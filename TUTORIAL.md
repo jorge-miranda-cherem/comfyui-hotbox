@@ -222,6 +222,15 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 
    The code runs in your ComfyUI: paste only code you trust. More in [Your own power tools](docs/REFERENCE.md#your-own-power-tools).
 
+## 20. ComfyUI's own commands on a bar
+
+1. With the hotbox open, press <kbd>O</kbd> (or pick the drawer's **ComfyUI** tab): every command ComfyUI has, with its own name and icon, grouped. Type to filter: `link` finds the link commands, `minimap` the minimap.
+2. Drag one onto any bar. A switch such as **Toggle Minimap** is lit while it is on.
+3. **Right-click it → Key** and press a key: that key runs the command while the hotbox is open.
+4. A command for the selected nodes works on the node under the hotbox when nothing is selected.
+5. A command a newer ComfyUI adds is in the list at once, with no Hotbox update. One this ComfyUI does not have shows dimmed and does nothing.
+6. <kbd>Alt</kbd>+<kbd>Z</kbd> on **Create Layered Image** opens ComfyUI's Layer Editor, and on **Load 3D** its 3D viewer. More in [ComfyUI commands](docs/REFERENCE.md#comfyui-commands).
+
 ---
 
 ## Keys at a glance
@@ -231,11 +240,11 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 | <kbd>`</kbd> | Open / close (rebindable) |
 | <kbd>1</kbd>–<kbd>9</kbd> | Dock buttons: add & wire the next node, or swap a model |
 | <kbd>C</kbd> | The Context bar's first action |
-| <kbd>F</kbd> · <kbd>N</kbd> · <kbd>A</kbd> · <kbd>U</kbd> | Drawers: all nodes · image/video kit · models & APIs · subgraphs |
+| <kbd>F</kbd> · <kbd>N</kbd> · <kbd>A</kbd> · <kbd>U</kbd> · <kbd>O</kbd> | Drawers: all nodes · image/video kit · models & APIs · subgraphs · ComfyUI commands |
 | <kbd>T</kbd> · <kbd>S</kbd> · <kbd>R</kbd> · <kbd>L</kbd> · <kbd>F2</kbd> | Preview · Set bus · Reroute · Label · Rename |
 | <kbd>G</kbd> · <kbd>X</kbd> · <kbd>W</kbd> | Group · Save as Button · Swap two selected nodes |
 | <kbd>B</kbd> · <kbd>M</kbd> · <kbd>P</kbd> · <kbd>K</kbd> | Bypass · Mute · Seed mode · Bypass all API nodes |
-| <kbd>Z</kbd> / <kbd>Alt</kbd>+<kbd>Z</kbd> | Magnifier · Visual Crop · Paint Studio · Box Studio |
+| <kbd>Z</kbd> / <kbd>Alt</kbd>+<kbd>Z</kbd> | Magnifier · Visual Crop · Paint Studio · Box Studio · ComfyUI's Layer Editor and 3D viewer |
 | <kbd>.</kbd> | Frame the selection (again to return) |
 | <kbd>Tab</kbd> · <kbd>Esc</kbd> | Switch style · close |
 | <kbd>Shift</kbd>+<kbd>R</kbd> | Render only the selected outputs (works with the hotbox closed) |
