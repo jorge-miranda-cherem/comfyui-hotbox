@@ -56,6 +56,7 @@
     useExtractPrompt: true, /* Extract Prompt: the prompt that made a picture, a clip or EXR frames, as text nodes */
     usePromptHistory: true, /* Prompt History: the prompts you ran, back with Up in an empty prompt box */
     useHold: true,          /* 8n+1 Hold: an OCIO Read's sequence held on its last frame up to 8n+1 frames (LTX, Seedance) */
+    useWalk: true,          /* [ ] Upstream / Downstream: walk the wires of the selected node, a step a press */
     lupaSize: 1,
     lupaBox: 1,
     lupaWH: '',
@@ -987,6 +988,9 @@
     rrStraight: '<circle cx="4.5" cy="15" r="2"/><circle cx="19.5" cy="15" r="2"/><path d="M6.5 15h11"/><path d="M5 9c3-4 5 0 7 0s4-4 7 0" stroke-dasharray="2 2.5"/>',
     /* 8n+1 Hold: frames, the last one repeated */
     hold: '<rect x="2" y="6" width="5" height="12" rx="1"/><rect x="9.5" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="5" height="12" rx="1" stroke-dasharray="2 2"/>',
+    /* Upstream / Downstream: out of the node you are on, up its wires (left) or down them (right) */
+    walkUp: '<rect x="14" y="7" width="8" height="10" rx="1.5"/><path d="M14 12H3"/><path d="m6 9-3 3 3 3"/>',
+    walkDown: '<rect x="2" y="7" width="8" height="10" rx="1.5"/><path d="M10 12h11"/><path d="m18 9 3 3-3 3"/>',
     scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
     set: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/>',
     seed: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
@@ -8222,6 +8226,8 @@
     var c = getCanvas();
     var ds = c && c.ds;
     if (!c || !ds || !ds.offset) return false;
+    /* a walk's camera that is still sliding stops here */
+    WK.raf++;
     if (NZ.prev && (!sel.length || nzKey(sel) === NZ.key)) {
       var p = NZ.prev;
       NZ.prev = null; NZ.key = '';
@@ -8258,6 +8264,415 @@
     setStatus('ok', '⌖ Zoomed to ' + (sel.length === 1 ? (sel[0].title || sel[0].type) : sel.length + ' nodes')
       + ' — press "." again to return');
     return true;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 12b. UPSTREAM / DOWNSTREAM ("[" and "]")
+   * [ walks from the selected node (or the node under the hotbox) up a wire to the node that feeds it, ] down to
+   * the node it feeds. That node is selected and the camera slides to it at the same zoom (out only when it does
+   * not fit), so the next press walks on from there, as you move through a Nuke tree. [ takes the input of the
+   * kind the node puts out (a KSampler's latent_image), else the first wired one. ⇧[ takes the last step again by
+   * the next input of the node it left, ⇧] by the next node that one feeds. ] right after [ goes back down the
+   * wire it came up, and [ after ]; ⇧] right after [ goes down by another wire, and ⇧[ after ]. "." brings back the view from before the walk, as it does after Zoom to
+   * Selection. It passes Reroutes (ComfyUI's own reroute dots are part of the wire), goes from a Get to its Set
+   * and from a Set to every Get, walks named and hidden links like any wire (to ComfyUI they are wires), comes
+   * out of a subgraph through its inputs and outputs, and stops on a subgraph node: it never goes in. An odd
+   * graph only ends the walk, and the status line says why
+   * --------------------------------------------------------------------- */
+  var WK = { trail: [], at: null, atGraph: null, raf: 0, from: {} };
+
+  /* the subgraph node each subgraph was opened from, so a walk out of it comes out of that one */
+  listen(document, 'subgraph-opened', function (e) {
+    try {
+      var d = e && e.detail;
+      if (d && d.subgraph && d.fromNode && d.subgraph.id != null) WK.from[d.subgraph.id] = d.fromNode;
+    } catch (er) {}
+  }, true);
+
+  function wkName(n) {
+    if (!n) return 'node';
+    if (isRerouteNode(n)) return 'Reroute';
+    return String(n.title || n.type || n.comfyClass || ('#' + n.id));
+  }
+
+  function wkSlotName(s, i) {
+    return String((s && (s.label || s.localized_name || s.name)) || ('#' + ((+i || 0) + 1)));
+  }
+
+  /* the ids that a subgraph's own input and output nodes have in its links */
+  function wkIoId(g, which) {
+    var io = g && (which === 'in' ? g.inputNode : g.outputNode);
+    return (io && io.id != null) ? io.id : (which === 'in' ? -10 : -20);
+  }
+
+  function wkInSub(g) {
+    return !!(g && g.rootGraph && g.rootGraph !== g);
+  }
+
+  function wkSetOf(g, nm) {
+    if (!nm) return null;
+    var all = allNodes(g);
+    for (var i = 0; i < all.length; i++) if (isSetNode(all[i]) && setGetName(all[i]) === nm) return all[i];
+    return null;
+  }
+
+  function wkGetsOf(g, nm) {
+    return nm ? allNodes(g).filter(function (n) { return isGetNode(n) && setGetName(n) === nm; }) : [];
+  }
+
+  function wkFeeds(n) {
+    return ((n && n.outputs) || []).some(function (o) { return !!(o && o.links && o.links.length); });
+  }
+
+  function wkVia(via, what) {
+    return via.indexOf(what) >= 0 ? via : via.concat([what]);
+  }
+
+  /* what feeds input `slot` of n, past Reroutes and from a Get to what feeds its Set: { node, via }, or
+     { sub: k, via } when the wire comes in through input k of the subgraph this graph is, or null */
+  function wkUp(g, n, slot) {
+    var via = [], seen = {}, cur = n, s = slot, inId = wkIoId(g, 'in'), sub = wkInSub(g);
+    seen[n.id] = 1;
+    for (var hop = 0; hop < 64; hop++) {
+      var inp = cur.inputs && cur.inputs[s];
+      var l = (inp && inp.link != null) ? linkById(g, inp.link) : null;
+      if (!l) return hop ? { node: cur, via: via } : null;
+      if (sub && l.origin_id === inId) return { sub: l.origin_slot, via: via };
+      var o = g.getNodeById ? g.getNodeById(l.origin_id) : null;
+      if (!o) return hop ? { node: cur, via: via } : null;
+      if (seen[o.id]) return { node: o, via: via };
+      seen[o.id] = 1;
+      if (isRerouteNode(o) && o.inputs && o.inputs[0] && o.inputs[0].link != null) {
+        via = wkVia(via, 'a Reroute');
+        cur = o; s = 0;
+        continue;
+      }
+      if (isGetNode(o)) {
+        var nm = setGetName(o), st = wkSetOf(g, nm);
+        if (st && !seen[st.id] && st.inputs && st.inputs[0] && st.inputs[0].link != null) {
+          seen[st.id] = 1;
+          via = wkVia(via, 'Set / Get “' + nm + '”');
+          cur = st; s = 0;
+          continue;
+        }
+      }
+      return { node: o, via: via };
+    }
+    return null;
+  }
+
+  /* the nodes n feeds, past Reroutes and from a Set to what each of its Gets feeds, by n's outputs in order and
+     then top to bottom: [{ node, slot, via }], or { sub: k, via } for a wire into output k of the subgraph this
+     graph is. only: the wires out of that one output of n */
+  function wkDown(g, n, only) {
+    var out = [], seen = {}, outId = wkIoId(g, 'out'), sub = wkInSub(g);
+    seen[n.id] = 1;
+    /* oi0: the output of n the wire left from, which a node further on keeps */
+    var walk = function (cur, via, depth, first, oi0) {
+      if (depth > 64) return;
+      ((cur && cur.outputs) || []).forEach(function (o, oi) {
+        if (first && only != null && oi !== only) return;
+        ((o && o.links) || []).forEach(function (lid) {
+          var l = linkById(g, lid);
+          if (!l) return;
+          var k = first ? oi : oi0;
+          if (sub && l.target_id === outId) { add({ sub: l.target_slot, via: via, oi: k, y: Infinity }); return; }
+          var t = g.getNodeById ? g.getNodeById(l.target_id) : null;
+          if (!t || t === n) return;
+          if (!seen[t.id]) {
+            if (isRerouteNode(t) && wkFeeds(t)) {
+              seen[t.id] = 1;
+              walk(t, wkVia(via, 'a Reroute'), depth + 1, false, k);
+              return;
+            }
+            if (isSetNode(t)) {
+              var nm = setGetName(t), gs = wkGetsOf(g, nm).filter(function (x) { return !seen[x.id] && wkFeeds(x); });
+              if (gs.length) {
+                seen[t.id] = 1;
+                gs.forEach(function (gn) {
+                  seen[gn.id] = 1;
+                  walk(gn, wkVia(via, 'Set / Get “' + nm + '”'), depth + 1, false, k);
+                });
+                return;
+              }
+            }
+          }
+          add({ node: t, slot: l.target_slot, via: via, oi: k, y: +((t.pos && t.pos[1]) || 0) });
+        });
+      });
+    };
+    var add = function (m) {
+      if (out.some(function (x) { return m.node ? x.node === m.node : (!x.node && x.sub === m.sub); })) return;
+      out.push(m);
+    };
+    walk(n, [], 0, true, 0);
+    /* a Set feeds what its Gets feed */
+    if (only == null && isSetNode(n)) {
+      var nm0 = setGetName(n);
+      wkGetsOf(g, nm0).forEach(function (gn) {
+        if (seen[gn.id] || !wkFeeds(gn)) return;
+        seen[gn.id] = 1;
+        walk(gn, ['Set / Get “' + nm0 + '”'], 1, false, 0);
+      });
+    }
+    /* by the output they come from, then top to bottom on the canvas */
+    out.sort(function (a, b) { return (a.oi - b.oi) || (a.y - b.y); });
+    return out;
+  }
+
+  /* n's wired inputs, each with what feeds it */
+  function wkIns(g, n) {
+    var list = [];
+    ((n && n.inputs) || []).forEach(function (inp, i) {
+      if (!inp || inp.link == null) return;
+      var r = wkUp(g, n, i);
+      if (r) list.push({ i: i, name: wkSlotName(inp, i), type: String(inp.type || ''), r: r });
+    });
+    /* a Get is fed by what feeds its Set (by the Set itself when nothing does) */
+    if (!list.length && isGetNode(n)) {
+      var nm = setGetName(n), st = wkSetOf(g, nm), bus = 'Set / Get “' + nm + '”';
+      if (st) {
+        var up = (st.inputs && st.inputs[0] && st.inputs[0].link != null) ? wkUp(g, st, 0) : null;
+        var vv = [bus];
+        ((up && up.via) || []).forEach(function (x) { vv = wkVia(vv, x); });
+        list.push({ i: -1, name: '', type: '', r: up ? { node: up.node, sub: up.sub, via: vv } : { node: st, via: [] } });
+      }
+    }
+    return list;
+  }
+
+  /* the main pipe: the input of the kind the node puts out (a KSampler's latent_image), else the first wired one */
+  function wkMain(n, list) {
+    var t = String((n && n.outputs && n.outputs[0] && n.outputs[0].type) || '');
+    if (t && t !== '*') {
+      for (var k = 0; k < list.length; k++) if (list[k].type === t) return k;
+    }
+    return 0;
+  }
+
+  /* the subgraph node this subgraph sits in, and the graph around it: the one it was opened from, else the first
+     one found */
+  function wkHost(g) {
+    var rec = g && WK.from[g.id];
+    try {
+      if (rec && rec.subgraph === g && rec.graph && rec.graph.getNodeById && rec.graph.getNodeById(rec.id) === rec) return { node: rec, graph: rec.graph };
+    } catch (e) {}
+    var root = (g && g.rootGraph) || null, graphs = root ? [root] : [];
+    try {
+      if (root && root.subgraphs && root.subgraphs.forEach) root.subgraphs.forEach(function (sg) { if (sg !== g) graphs.push(sg); });
+    } catch (e) {}
+    for (var i = 0; i < graphs.length; i++) {
+      var ns = allNodes(graphs[i]);
+      for (var j = 0; j < ns.length; j++) if (ns[j] && ns[j].subgraph === g) return { node: ns[j], graph: graphs[i] };
+    }
+    return null;
+  }
+
+  /* the subgraph node's input (or output) that is the subgraph's own input (output) k */
+  function wkHostSlot(host, g, k, side) {
+    var w = ((side === 'in' ? g.inputs : g.outputs) || [])[k];
+    var arr = (side === 'in' ? host.inputs : host.outputs) || [], i;
+    for (i = 0; i < arr.length; i++) if (w && arr[i] && arr[i]._subgraphSlot === w) return i;
+    for (i = 0; i < arr.length; i++) if (w && w.name && arr[i] && arr[i].name === w.name) return i;
+    return (k >= 0 && k < arr.length) ? k : -1;
+  }
+
+  /* the camera slides to the node at the zoom it has (out only when the node does not fit), and "." comes back
+     to the view from before the walk. own: measure the node by its own size, as just out of a subgraph the page
+     still shows the subgraph's nodes, and one of them can have this node's id */
+  function wkGlide(n, own) {
+    var c = getCanvas(), ds = c && c.ds;
+    if (!c || !ds || !ds.offset || !n || !n.pos) return false;
+    var home = NZ.prev || { scale: ds.scale, offset: [ds.offset[0], ds.offset[1]] };
+    var v = visBox(own ? { pos: n.pos, size: n.size, flags: n.flags } : n), b = [v.x, v.y - 32, v.w, v.h + 32];
+    var el = c.canvas;
+    var W = (el && (el.clientWidth || el.width)) || window.innerWidth;
+    var H = (el && (el.clientHeight || el.height)) || window.innerHeight;
+    /* room for the side bar on the left and the top bar above, as revealNodes keeps */
+    var mL = 90, mR = 50, mT = 110, mB = 70;
+    var s0 = ds.scale, ox0 = ds.offset[0], oy0 = ds.offset[1];
+    var s1 = Math.min(s0, (W - mL - mR) / b[2], (H - mT - mB) / b[3]);
+    if (!(s1 > 0) || !isFinite(s1)) s1 = s0;
+    var ox1 = (mL + (W - mL - mR) / 2) / s1 - (b[0] + b[2] / 2);
+    var oy1 = (mT + (H - mT - mB) / 2) / s1 - (b[1] + b[3] / 2);
+    NZ.prev = home;
+    NZ.key = nzKey([n]);
+    var tok = ++WK.raf, t0 = 0, dur = 260;
+    var put = function (e) {
+      ds.scale = s0 + (s1 - s0) * e;
+      ds.offset[0] = ox0 + (ox1 - ox0) * e;
+      ds.offset[1] = oy0 + (oy1 - oy0) * e;
+      try { c.setDirty(true, true); } catch (er) {}
+    };
+    if (document.hidden) { put(1); return true; }
+    var step = function (now) {
+      if (tok !== WK.raf) return;
+      if (!t0) t0 = now;
+      var k = Math.min(1, (now - t0) / dur);
+      put(1 - Math.pow(1 - k, 3));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return true;
+  }
+
+  /* to n, in graph gr: selected, the camera on it, and what happened in the status line */
+  function wkGo(n, gr, text, cross) {
+    var c = getCanvas();
+    if (!c || !n) return false;
+    if (cross && gr && gr !== getGraph()) {
+      /* the view "." would come back to is in the subgraph */
+      NZ.prev = null;
+      NZ.key = '';
+      try { c.setGraph(gr); } catch (e) { setStatus('error', 'Could not leave the subgraph: ' + msgOf(e)); return false; }
+    }
+    try { if (c.selectNodes) c.selectNodes([n]); } catch (e) {}
+    WK.at = n;
+    WK.atGraph = gr || getGraph();
+    var done = function () {
+      try { wkGlide(n, !!cross); } catch (e) {}
+      setStatus('ok', text + ' · . goes back');
+    };
+    /* ComfyUI has put the view of the graph around the subgraph back by now; the page catches up a moment later */
+    if (cross) setTimeout(done, 60);
+    else done();
+    return true;
+  }
+
+  /* out of the subgraph g, through its input (up) or output (down) k: onto what feeds that input outside, or
+     what that output feeds outside, else onto the subgraph node itself */
+  function wkOut(g, dir, k) {
+    var arrow = dir === 'up' ? '↑ ' : '↓ ', names = [], land = null, P = null, tail = '';
+    /* a wire that goes on out of the subgraph around it too is followed out of that one as well */
+    for (var lvl = 0; lvl < 16; lvl++) {
+      var h = wkHost(g), sgName = String((g && g.name) || (h && wkName(h.node)) || 'subgraph');
+      if (!h || !h.node || !h.graph) {
+        if (!land) { setStatus('error', arrow + 'the way out of the subgraph “' + sgName + '” was not found'); return false; }
+        break;
+      }
+      names.push('“' + sgName + '”');
+      var hn = h.node, hs = wkHostSlot(hn, g, k, dir === 'up' ? 'in' : 'out');
+      var slotNm = wkSlotName(((dir === 'up' ? g.inputs : g.outputs) || [])[k], k);
+      P = h.graph; land = hn; tail = '';
+      if (dir === 'up') {
+        var r = hs >= 0 ? wkUp(P, hn, hs) : null;
+        if (r && r.node) { land = r.node; tail = ' · ' + wkName(r.node) + ', into its ' + slotNm; break; }
+        if (r && r.sub != null) { g = P; k = r.sub; continue; }
+        tail = ': its ' + slotNm + ' is not wired outside it';
+        break;
+      }
+      var d = hs >= 0 ? wkDown(P, hn, hs) : [];
+      var dn = d.filter(function (x) { return !!x.node; });
+      if (dn.length) { land = dn[0].node; tail = ' · ' + wkName(dn[0].node) + ', from its ' + slotNm + (dn.length > 1 ? ' (1 of ' + dn.length + ')' : ''); break; }
+      if (d.length) { g = P; k = d[0].sub; continue; }
+      tail = ': its ' + slotNm + ' feeds nothing outside it';
+      break;
+    }
+    var text = arrow + (names.length > 1 ? 'out of the subgraphs ' + names.join(' and ') : 'out of the subgraph ' + names[0]) + tail;
+    /* a new walk starts out here: ] never goes back into the subgraph */
+    WK.trail = [];
+    return wkGo(land, P, text, true);
+  }
+
+  /* takes list[k] from node p */
+  function wkTake(g, p, dir, list, k) {
+    var e = list[k];
+    if (!e) return false;
+    var of = list.length > 1 ? (k + 1) + ' of ' + list.length : '';
+    var via = function (v) { return v && v.length ? ', through ' + v.join(' and ') : ''; };
+    if (dir === 'up' && e.r && e.r.node) {
+      WK.trail.push({ dir: 'up', from: p, to: e.r.node, slot: e.i });
+      return wkGo(e.r.node, g, '↑ ' + wkName(e.r.node) + via(e.r.via) + ' · ' + (e.name ? e.name + ' of ' : 'into ') + wkName(p) + (of ? ' (' + of + ')' : ''), false);
+    }
+    if (dir === 'down' && e.node) {
+      WK.trail.push({ dir: 'down', from: p, to: e.node, slot: e.slot });
+      return wkGo(e.node, g, '↓ ' + wkName(e.node) + via(e.via) + (of ? ' · ' + of + ' fed by ' + wkName(p) : ''), false);
+    }
+    return wkOut(g, dir, dir === 'up' ? e.r.sub : e.sub);
+  }
+
+  /* where a walk starts: the selected node (of several, the one the last step landed on, else the one under the
+     pointer, else the first), else the node under the pointer */
+  function wkStart() {
+    var sel = selNodes();
+    if (sel.length === 1) return sel[0];
+    if (sel.length > 1) {
+      if (WK.at && sel.indexOf(WK.at) >= 0) return WK.at;
+      var hov = hbNode();
+      return sel.indexOf(hov) >= 0 ? hov : sel[0];
+    }
+    return hbNode();
+  }
+
+  function wkStep(start, dir, side) {
+    var g = getGraph(), c = getCanvas();
+    if (!g || !c) return false;
+    var n = start || wkStart();
+    if (!n) { setStatus('error', (dir === 'up' ? 'Upstream' : 'Downstream') + ': select a node first, or open the hotbox over one'); return false; }
+    /* the steps that led here: a walk from anywhere else starts a new one */
+    if (WK.at !== n || WK.atGraph !== g) WK.trail = [];
+    var top = WK.trail[WK.trail.length - 1];
+    var alive = function (x) { try { return !!x && g.getNodeById(x.id) === x; } catch (e) { return false; } };
+    /* ] after [ (and [ after ]): back the way you came */
+    if (top && top.dir !== dir && alive(top.from)) {
+      if (!side) {
+        WK.trail.pop();
+        return wkGo(top.from, g, (dir === 'up' ? '↑ ' : '↓ ') + 'back to ' + wkName(top.from) + ', the way you came', false);
+      }
+      /* ⇧] after [ (and ⇧[ after ]): on, by another wire than the one you came along */
+      var all = dir === 'up' ? wkIns(g, n) : wkDown(g, n);
+      var other = all.filter(function (x) { return (dir === 'up' ? (x.r && x.r.node) : x.node) !== top.from; });
+      if (!other.length) {
+        setStatus('ok', dir === 'up' ? '↑ ' + wkName(n) + ' has no other wired input' : '↓ ' + wkName(n) + ' feeds nothing else');
+        return false;
+      }
+      return wkTake(g, n, dir, all, all.indexOf(dir === 'up' ? other[wkMain(n, other)] : other[0]));
+    }
+    /* ⇧: the last step again, by the next wire of the node it left */
+    if (side && top && top.dir === dir && alive(top.from)) {
+      var p = top.from, a;
+      if (dir === 'up') {
+        var il = wkIns(g, p), ik = 0;
+        if (il.length < 2) { setStatus('ok', '↑ ' + wkName(p) + ' has no other wired input'); return false; }
+        for (a = 0; a < il.length; a++) if (il[a].i === top.slot) ik = a;
+        WK.trail.pop();
+        return wkTake(g, p, 'up', il, (ik + 1) % il.length);
+      }
+      var dl = wkDown(g, p), dk = 0;
+      if (dl.length < 2) { setStatus('ok', '↓ ' + wkName(p) + ' feeds nothing else'); return false; }
+      for (a = 0; a < dl.length; a++) if (dl[a].node === top.to) dk = a;
+      WK.trail.pop();
+      return wkTake(g, p, 'down', dl, (dk + 1) % dl.length);
+    }
+    if (dir === 'up') {
+      var ins = wkIns(g, n);
+      if (!ins.length) { setStatus('error', 'Nothing feeds ' + wkName(n)); return false; }
+      return wkTake(g, n, 'up', ins, wkMain(n, ins));
+    }
+    var outs = wkDown(g, n);
+    if (!outs.length) { setStatus('error', wkName(n) + ' feeds nothing'); return false; }
+    return wkTake(g, n, 'down', outs, 0);
+  }
+
+  /* dir 'up' or 'down'; side: ⇧, the next wire. Never throws: what went wrong goes to the status line */
+  function actWalk(node, dir, side) {
+    var d = dir === 'down' ? 'down' : 'up';
+    try { return wkStep(node || null, d, !!side); }
+    catch (e) {
+      setStatus('error', (d === 'up' ? 'Upstream' : 'Downstream') + ': ' + msgOf(e));
+      return false;
+    }
+  }
+
+  /* why a bar's Upstream / Downstream is dimmed on this node, or '' */
+  function wkWhy(dir, node) {
+    if (!node) return 'works on a node: open the hotbox over one';
+    var g = getGraph();
+    if (!g) return '';
+    try {
+      if (dir === 'up') return wkIns(g, node).length ? '' : 'nothing feeds this node';
+      return wkDown(g, node).length ? '' : 'this node feeds nothing';
+    } catch (e) { return ''; }
   }
 
   /* L: arrange the selection as Nuke's L does. Wired nodes go into columns that follow the wires (each one a
@@ -11461,6 +11876,8 @@
       replicate:  { id: 'replicate',  icon: 'copy',       label: 'Replicate',      kbd: '',  fn: function () { actReplicate(node); } },
       /* lit on an OCIO Read that holds: a press takes the hold off */
       hold:       { id: 'hold',       icon: 'hold',       label: '8n+1 Hold',      kbd: '',  cls: holdLit(node) ? 'shb-btn-on' : '', fn: function () { actHold(node); } },
+      walkup:     { id: 'walkup',     icon: 'walkUp',     label: 'Upstream',       kbd: '[', fn: function () { actWalk(node, 'up', false); } },
+      walkdown:   { id: 'walkdown',   icon: 'walkDown',   label: 'Downstream',     kbd: ']', fn: function () { actWalk(node, 'down', false); } },
       render:     { id: 'render',     icon: 'play',       label: 'Render Selected', kbd: '⇧R', fn: function () { actRenderSelected(); } },
       stitch:     { id: 'stitch',     icon: 'stitch',     label: 'Super Stitch',   kbd: '',  fn: function () { actStitch(node); } },
       stitchupd:  { id: 'stitchupd',  icon: 'sync',       label: 'Update Stitch',  kbd: '',  fn: function () { actStitchUpdate(node); } },
@@ -11675,7 +12092,8 @@
     wf: 'useGetWf',
     xprompt: 'useExtractPrompt',
     phist: 'usePromptHistory',
-    hold: 'useHold'
+    hold: 'useHold',
+    walkup: 'useWalk', walkdown: 'useWalk'
   };
 
   function hbToolOn(tid) {
@@ -11803,6 +12221,7 @@
       if (tid === 'rrbus' && (!rrSource(rg, node) || !rrTargets(rg, node).length)) return 'works on a Reroute wired in and out';
     }
     if (tid === 'hold') return holdWhy(node);
+    if (tid === 'walkup' || tid === 'walkdown') return wkWhy(tid === 'walkup' ? 'up' : 'down', node);
     if (!node && /^(prev|loadcanvas|bypass|mute|seedtoggle|rename|reroute|set|addget|setinh|stitch|stitchupd|stitchswap)$/.test(tid)) {
       return 'works on a node: open the hotbox over one';
     }
@@ -21848,7 +22267,11 @@
     { uid: 'tool:replicate', icon: 'copy', name: 'Replicate', keys: 'A → B, C…', desc: 'Copies of the selection, each with its own letter',
       tip: 'Select a group (with its label) or any nodes and choose how many copies: they stack below or to the right, and each one moves the letter on (A → B, C, D…) in its group titles, labels, Set / Get names, texts and file names (Save Video, Save EXR, OCIO Read / Write, Crop_A_v → Crop_B_v). A file picked from a list moves on when that file is there (jacket_A.png → jacket_B.png). Every name that moves is listed first and can be switched off; numbers (IMAGE_1 → IMAGE_2) can be switched on. Wires coming in from outside stay plugged into the same nodes, and one Ctrl+Z takes all the copies back.' },
     { uid: 'tool:hold', icon: 'hold', name: '8n+1 Hold', keys: 'OCIO Read', desc: 'Pad a sequence to 8n+1 frames by holding its last frame, for LTX and Seedance',
-      tip: 'On the selected OCIO Reads of a sequence (or the one under the hotbox): end_frame goes up to the next 8n+1 (9, 17, 25… 49, 57…) and edge_mode to hold, so the last real frame repeats, as video models such as LTX and Seedance want. The title the Build wrote follows ([57 f 1001-1057 (50 + 7 held) @ 24 fps = 2.38 s]) and the real end stays on the node, so the studio panel\'s 8n+1 chip reads the hold as its own. Under an LTX subgraph the OCIO Writes write only the real frames (a Write set to another last frame stays as it is) and its Frame Range Limit takes the new count; under a Seedance the Writes are left alone, and no hold goes past the reference video it takes (15 s; 30 s on 2.5). A movie cannot hold, and a count that is 8n+1 already is left as it is. Pressed on Reads that hold, it puts them back to their real frames. One Ctrl+Z takes a press back. It leads the context bar of an OCIO Read of a sequence.' }
+      tip: 'On the selected OCIO Reads of a sequence (or the one under the hotbox): end_frame goes up to the next 8n+1 (9, 17, 25… 49, 57…) and edge_mode to hold, so the last real frame repeats, as video models such as LTX and Seedance want. The title the Build wrote follows ([57 f 1001-1057 (50 + 7 held) @ 24 fps = 2.38 s]) and the real end stays on the node, so the studio panel\'s 8n+1 chip reads the hold as its own. Under an LTX subgraph the OCIO Writes write only the real frames (a Write set to another last frame stays as it is) and its Frame Range Limit takes the new count; under a Seedance the Writes are left alone, and no hold goes past the reference video it takes (15 s; 30 s on 2.5). A movie cannot hold, and a count that is 8n+1 already is left as it is. Pressed on Reads that hold, it puts them back to their real frames. One Ctrl+Z takes a press back. It leads the context bar of an OCIO Read of a sequence.' },
+    { uid: 'tool:walkup', icon: 'walkUp', name: 'Upstream', keys: '[ · ⇧[', desc: 'Walk up the wires to what feeds the node, a step a press, as in a Nuke tree',
+      tip: 'With the hotbox closed, [ walks from the selected node up a wire to the node that feeds it: that node is selected and the camera slides to it at the same zoom (out only when it does not fit), so [ again climbs one node higher. It takes the input of the kind the node puts out (a KSampler\'s latent_image), else the first wired one; Shift+[ takes the last step again by the next input of the node it left. ] right after [ goes back down the wire you came up (Shift+] down another wire), and . brings back your view from before the walk. It passes Reroutes, goes from a Get to what feeds its Set, walks named and hidden links like any wire, and comes out of a subgraph through its inputs; it stops on a subgraph node and never goes in. With the hotbox open (or on a bar) it walks from the node under the hotbox. The status line says where it went and through what. The same switch turns Downstream on and off.' },
+    { uid: 'tool:walkdown', icon: 'walkDown', name: 'Downstream', keys: '] · ⇧]', desc: 'Walk down the wires to what the node feeds, a step a press',
+      tip: 'With the hotbox closed, ] walks from the selected node down a wire to the node it feeds: that node is selected and the camera slides to it at the same zoom, so ] again goes one node lower. Of several, the first output comes first, then top to bottom; Shift+] takes the last step again to the next node fed by the one it left. [ right after ] goes back up the wire you came down (Shift+[ up another wire), and . brings back your view from before the walk. It passes Reroutes, goes from a Set to what each of its Gets feeds, walks named and hidden links like any wire, and comes out of a subgraph through its outputs; it stops on a subgraph node and never goes in. With the hotbox open (or on a bar) it walks from the node under the hotbox. The same switch turns Upstream on and off.' }
   ];
 
   /* the built-in ones and your own, as the button editor lists them */
@@ -23218,6 +23641,23 @@
     e.preventDefault(); e.stopPropagation();
     if (e.repeat) return;
     actDotZoom();
+  }, true);
+
+  /* [ and ]: Upstream / Downstream, ⇧ for the next wire. Read by where the key is (e.code), so a layout that puts
+     another sign there walks the same. With the hotbox open they walk from the node under it */
+  listen(document, 'keydown', function (e) {
+    if (!S.useWalk || HB.binding || hbTyping()) return;
+    var k = e.code === 'BracketLeft' ? 'up' : (e.code === 'BracketRight' ? 'down' : '');
+    if (!k && !e.code) k = (e.key === '[' || e.key === '{') ? 'up' : ((e.key === ']' || e.key === '}') ? 'down' : '');
+    if (!k || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (LUPA.el || CE.el || PE.el || BX.el || LB.on) return;
+    if (HB.el && HB.editMode) return;
+    var node = HB.el ? HB.node : null;
+    if (!node && !selNodes().length && !hbNode()) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat) return;
+    if (HB.el) hbClose();
+    actWalk(node, k, e.shiftKey);
   }, true);
 
   /* L: Arrange the selection (Nuke's L). With the hotbox open, L is its Add Label row instead */

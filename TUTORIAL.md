@@ -222,6 +222,14 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 
    The code runs in your ComfyUI: paste only code you trust. More in [Your own power tools](docs/REFERENCE.md#your-own-power-tools).
 
+## 20. Walk the tree with [ and ]
+
+1. Select a node, close the hotbox, and press <kbd>[</kbd>: the node that feeds it is selected and the camera slides to it, at the same zoom. Press <kbd>[</kbd> again to climb one node higher. On a KSampler it climbs the `latent_image` wire, the main pipe.
+2. <kbd>Shift</kbd>+<kbd>[</kbd> takes that step again by the KSampler's next input instead: its model, then its positive, then its negative.
+3. <kbd>]</kbd> goes back down the wire you came up, one node a press; from anywhere else, <kbd>]</kbd> goes down to the node it feeds, and <kbd>Shift</kbd>+<kbd>]</kbd> to the next one.
+4. <kbd>.</kbd> brings back your view from before the walk.
+5. It goes through Reroutes, from a Get to its Set, along named and hidden links, and out of a subgraph to the graph around it. The status line says each step: `↓ Save Image, through Set / Get “plate” · 2 of 3 fed by VAE Decode`.
+
 ---
 
 ## Keys at a glance
@@ -240,6 +248,7 @@ Saved buttons live in your preferences file (`hotbox.json`), so they survive res
 | <kbd>Tab</kbd> · <kbd>Esc</kbd> | Switch style · close |
 | <kbd>Shift</kbd>+<kbd>R</kbd> | Render only the selected outputs (works with the hotbox closed) |
 | <kbd>L</kbd> (hotbox closed) | Arrange the selection along its wires, as Nuke's <kbd>L</kbd> does; on one node, line it up with what feeds it |
+| <kbd>[</kbd> · <kbd>]</kbd> | Walk up to the node that feeds the selection, or down to the node it feeds; <kbd>Shift</kbd> for another wire, <kbd>.</kbd> to come back |
 | <kbd>Alt</kbd>+<kbd>R</kbd> · <kbd>Alt</kbd>+<kbd>N</kbd> | Load in Canvas · Label Studio |
 | <kbd>↑</kbd> · <kbd>↓</kbd> (in an empty prompt box) | The prompts you ran (Prompt History) |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> · <kbd>Ctrl</kbd>+<kbd>H</kbd> (in the Magnifier) | Find · find and replace |
