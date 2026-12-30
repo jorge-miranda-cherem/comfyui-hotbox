@@ -30,7 +30,7 @@
     hbMods: '',
     hbHold: false,          /* false = toggle on press, true = hold & release */
     hbStyle: 'classic',     /* 'classic' (Compact: Fluid look, bars only), 'pro' (Fluid glass cards) or 'quiet' (native panels) */
-    hbDockCat: 'models',    /* category shortcut at the end of the dock: 'models' | 'tools' | 'subs' | 'search' | 'none' */
+    hbDockCat: 'models',    /* category shortcut at the end of the dock: 'models' | 'tools' | 'subs' | 'search' | 'cmds' | 'none' */
     hbEditAnim: 'none',     /* edit-mode idle animation: 'none' (still) | 'outline' | 'tilt' | 'float' | 'jiggle' */
     hbScrim: true,          /* Fluid: soft canvas dim behind the hotbox (never blurred) */
     hbBlur: true,           /* Fluid & Compact: frosted glass behind bars and cards (costly without a GPU: off = plain panels) */
@@ -56,6 +56,8 @@
     useExtractPrompt: true, /* Extract Prompt: the prompt that made a picture, a clip or EXR frames, as text nodes */
     usePromptHistory: true, /* Prompt History: the prompts you ran, back with Up in an empty prompt box */
     useHold: true,          /* 8n+1 Hold: an OCIO Read's sequence held on its last frame up to 8n+1 frames (LTX, Seedance) */
+    useNamedLinks: true,    /* Named Links: the selection's wires as ComfyUI's named links, a name at each end (frontend 1.62) */
+    useWalk: true,          /* [ ] Upstream / Downstream: walk the wires of the selected node, a step a press */
     lupaSize: 1,
     lupaBox: 1,
     lupaWH: '',
@@ -225,7 +227,20 @@
         else S.customBotBar.push('tool:xprompt');
       }
     }
-    S.cfgRev = 10;
+    /* Named Links joins a saved bottom bar once, right after Zoom to Selection, unless it is on a bar already; it
+       shows over a node with plain wires out, and not at all on a ComfyUI without named links (before 1.62) */
+    if (rev < 11 && Array.isArray(S.customBotBar)) {
+      var nlOn = S.customBotBar.indexOf('tool:nlinks') >= 0;
+      Object.keys(S.customToolsBar && typeof S.customToolsBar === 'object' ? S.customToolsBar : {}).forEach(function (k) {
+        if (Array.isArray(S.customToolsBar[k]) && S.customToolsBar[k].indexOf('tool:nlinks') >= 0) nlOn = true;
+      });
+      if (!nlOn) {
+        var zAt = S.customBotBar.indexOf('tool:zoom');
+        if (zAt >= 0) S.customBotBar.splice(zAt + 1, 0, 'tool:nlinks');
+        else S.customBotBar.push('tool:nlinks');
+      }
+    }
+    S.cfgRev = 11;
     if (!S.customKeys || typeof S.customKeys !== 'object' || Array.isArray(S.customKeys)) S.customKeys = {};
     if (!S.customIcons || typeof S.customIcons !== 'object' || Array.isArray(S.customIcons)) S.customIcons = {};
     /* your own power tools (Settings → Power Tools → New power tool): what does not read as one is dropped */
@@ -838,8 +853,8 @@
   }
 
   /* The bottom bar's own buttons, in their order */
-  var BOT_DEFAULTS = ['tool:loadcanvas', 'tool:wf', 'tool:xprompt', 'tool:prev', 'tool:seedtoggle', 'tool:bypass', 'tool:zoom', 'tool:apibypass',
-    'tool:swappair', 'tool:magic', 'tool:render'];
+  var BOT_DEFAULTS = ['tool:loadcanvas', 'tool:wf', 'tool:xprompt', 'tool:prev', 'tool:seedtoggle', 'tool:bypass', 'tool:zoom', 'tool:nlinks',
+    'tool:apibypass', 'tool:swappair', 'tool:magic', 'tool:render'];
   /* set when an emptied bottom bar was mended: the shared library's buttons go back once the libraries load */
   var HB_LIB_FIX = false;
 
@@ -987,8 +1002,13 @@
     rrStraight: '<circle cx="4.5" cy="15" r="2"/><circle cx="19.5" cy="15" r="2"/><path d="M6.5 15h11"/><path d="M5 9c3-4 5 0 7 0s4-4 7 0" stroke-dasharray="2 2.5"/>',
     /* 8n+1 Hold: frames, the last one repeated */
     hold: '<rect x="2" y="6" width="5" height="12" rx="1"/><rect x="9.5" y="6" width="5" height="12" rx="1"/><rect x="17" y="6" width="5" height="12" rx="1" stroke-dasharray="2 2"/>',
+    /* Upstream / Downstream: out of the node you are on, up its wires (left) or down them (right) */
+    walkUp: '<rect x="14" y="7" width="8" height="10" rx="1.5"/><path d="M14 12H3"/><path d="m6 9-3 3 3 3"/>',
+    walkDown: '<rect x="2" y="7" width="8" height="10" rx="1.5"/><path d="M10 12h11"/><path d="m18 9 3 3-3 3"/>',
     scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
     set: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/>',
+    /* Named Links: the name at each end of a wire that is not drawn */
+    namedLink: '<rect x="1.5" y="8" width="8.5" height="8" rx="4"/><rect x="14" y="8" width="8.5" height="8" rx="4"/><path d="M10 12h4" stroke-dasharray="1.4 1.6"/>',
     seed: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
     video: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3V9z"/>',
     model: '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>',
@@ -1045,7 +1065,9 @@
     gCamera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
     gBolt: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
     expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
-    wand: '<path d="M21.6 3.6 20.4 2.4a1.2 1.2 0 0 0-1.7 0L2.4 18.6a1.2 1.2 0 0 0 0 1.7l1.3 1.3a1.2 1.2 0 0 0 1.7 0L21.6 5.4a1.2 1.2 0 0 0 0-1.8"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/>'
+    wand: '<path d="M21.6 3.6 20.4 2.4a1.2 1.2 0 0 0-1.7 0L2.4 18.6a1.2 1.2 0 0 0 0 1.7l1.3 1.3a1.2 1.2 0 0 0 1.7 0L21.6 5.4a1.2 1.2 0 0 0 0-1.8"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/>',
+    /* a ComfyUI command whose own icon does not draw here (⌘) */
+    cmd: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>'
   };
 
   function ico(name, size) {
@@ -1157,6 +1179,12 @@
       '.shb-btn-pri,.shb-btn-amber,.shb-btn-teal,.shb-btn-purple{background:var(--shb-bg-elev);border-color:var(--shb-border);color:#f0f0f0}',
       '.shb-btn-pri:hover,.shb-btn-amber:hover,.shb-btn-teal:hover,.shb-btn-purple:hover{background:var(--shb-bg-hover);border-color:var(--shb-border-hover);color:#ffffff}',
       '.shb-btn-on{background:#2d3542;border-color:var(--shb-accent);color:#ffffff}',
+      /* a ComfyUI command's own icon (a masked Lucide icon or an icon font) where Hotbox draws its line icons */
+      '.shb-cico{display:inline-flex;align-items:center;justify-content:center;flex:none;font-style:normal;line-height:1;vertical-align:middle}',
+      '.shb-cico::before{line-height:1}',
+      /* a ComfyUI switch that is on (the minimap shown, Focus Mode, a side panel open) is lit */
+      '.shb-wrap .shb-btn.shb-cmd-on,.shb-bed .shb-btn.shb-cmd-on{background:rgba(100,168,240,.18);border-color:rgba(100,168,240,.55);box-shadow:inset 0 0 0 1px rgba(100,168,240,.35)}',
+      '.shb-wrap .shb-btn.shb-cmd-on:not(.shb-tinted) > .shb-ico,.shb-bed .shb-btn.shb-cmd-on:not(.shb-tinted) > .shb-ico{color:#a9cdfb}',
       '.shb-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:17px;padding:0 5px;border-radius:4px;background:#2b2b2b;border:1px solid #444444;color:#b0b0b0;font:600 10.5px/1 Inter,system-ui,sans-serif}',
       '.shb-ibtn{width:30px;height:28px;border-radius:6px;border:0;background:transparent;display:grid;place-items:center;color:#888;cursor:pointer;padding:0}',
       '.shb-ibtn .shb-ico{color:inherit}',
@@ -1164,6 +1192,9 @@
       '.shb-fluid .shb-drawer .shb-btn-row.shb-qsel{background:rgba(255,255,255,.1)}',
       '.shb-src{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 10px/1 Inter,system-ui,sans-serif;color:#8a8a8a;opacity:.85}',
       '.shb-inbar{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:6px;font:700 11px/1 Inter,system-ui,sans-serif;color:#64a8f0;background:rgba(100,168,240,.14)}',
+      /* a hundred commands in one list: the rows keep their height and the list scrolls */
+      '.shb-list > .shb-cmd-keep{flex-shrink:0}',
+      '.shb-cmd-st{display:inline-grid;place-items:center;height:18px;padding:0 6px;border-radius:6px;font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.03em;text-transform:uppercase;color:#a9cdfb;box-shadow:inset 0 0 0 1px rgba(100,168,240,.45)}',
       '.shb-drawer-sec{padding:6px 10px 4px;font:600 11px/1.2 Inter,system-ui,sans-serif;letter-spacing:.02em;text-transform:uppercase;color:#64a8f0}',
       /* the node search's memory: a bar for how much you add a node, a star to put it first */
       '.shb-drawer .shb-btn-row{position:relative}',
@@ -4576,26 +4607,38 @@
       if (n === b) return kind === 'in' ? maps.ib[i] : maps.ob[i];
       return i;
     }
-    /* every wire that touches either node, read before anything changes */
+    /* every wire that touches either node, read before anything changes (a named link with its name) */
     var wires = [];
     [a, b].forEach(function (n) {
       (n.inputs || []).forEach(function (inp, i) {
         var l = (inp && inp.link != null) ? linkById(g, inp.link) : null;
         var o = l && g.getNodeById(l.origin_id);
-        if (o) wires.push({ o: o, os: l.origin_slot, t: n, ts: i });
+        if (o) wires.push({ o: o, os: l.origin_slot, t: n, ts: i, pres: nlPres(g, l.id) });
       });
       (n.outputs || []).forEach(function (out, j) {
         ((out && out.links) || []).slice().forEach(function (lid) {
           var l = linkById(g, lid);
           var t = l && g.getNodeById(l.target_id);
-          if (t && t !== a && t !== b) wires.push({ o: n, os: j, t: t, ts: l.target_slot });
+          if (t && t !== a && t !== b) wires.push({ o: n, os: j, t: t, ts: l.target_slot, pres: nlPres(g, lid) });
         });
       });
     });
+    /* the names the two nodes' outputs hold (named links, ComfyUI 1.62) go with their wires to the other node */
+    var held = [a, b].map(function (n) { return (n.outputs || []).map(function (o, j) { return nlOutNames(g, n, j); }); });
+    var anyHeld = held.some(function (l) { return l.some(function (x) { return x.length; }); });
     wires.forEach(function (w) { try { w.t.disconnectInput(w.ts); } catch (e) {} });
     var pa = [a.pos[0], a.pos[1]], pb = [b.pos[0], b.pos[1]];
     nodeMoveTo(a, pb[0], pb[1]);
     nodeMoveTo(b, pa[0], pa[1]);
+    if (anyHeld) {
+      [a, b].forEach(function (n) { (n.outputs || []).forEach(function (o, j) { nlSetOutNames(g, n, j, null); }); });
+      [a, b].forEach(function (n, k) {
+        held[k].forEach(function (names, j) {
+          var to = mapSlot(n, 'out', j);
+          if (names.length && to != null) nlSetOutNames(g, twin(n), to, nlOutNames(g, twin(n), to).concat(names));
+        });
+      });
+    }
     var lost = 0;
     wires.forEach(function (w) {
       var os = mapSlot(w.o, 'out', w.os), ts = mapSlot(w.t, 'in', w.ts), ok = null;
@@ -4603,6 +4646,7 @@
         try { ok = twin(w.o).connect(os, twin(w.t), ts); } catch (e) { ok = null; }
       }
       if (!ok) lost++;
+      else if (w.pres) nlSetPres(g, ok.id, nlLabel(w.pres) ? { hidden: true, label: nlHeld(g, twin(w.o), os, nlLabel(w.pres)) } : w.pres);
     });
     /* two generators: the prompt (and the negative one) stays in its spot. A wired prompt went with its wire
        already; a typed one goes across here, and the one left under a wire does no harm */
@@ -6176,6 +6220,213 @@
   }
 
   /* ---------------------------------------------------------------------
+   * NAMED LINKS (ComfyUI's frontend 1.62 and newer): a wire hidden and shown as a name at each end, a Set / Get
+   * built into ComfyUI. The link is an ordinary one (the prompt sent to the server cannot tell them apart); what
+   * makes it a named one is kept beside it:
+   *  - the link's presentation, { hidden: true, label: 'IMAGE' }: in a workflow file under extra.linkPresentation,
+   *    by link id (on the link itself in a subgraph or a copy); at run time in the frontend's linkPresentation store
+   *  - the names its output holds, [{ name, label }]: in the file under the node's properties.outputNames, by the
+   *    output's name; at run time in the outputName store. A named link shows one of its output's names
+   * Hotbox asks ComfyUI's own command to make them, and reads and writes the two stores only where this frontend
+   * has them: anywhere else (an older ComfyUI) these functions find nothing and change nothing
+   * --------------------------------------------------------------------- */
+  var NL_CMD = 'Comfy.Canvas.SelectedNodes.ConvertOutputsToNamedLinks';
+  var NL_PINIA = null, NL_HAS = false;
+
+  /* this frontend has the command that makes named links (once found, it stays) */
+  function nlCmdOn() {
+    if (NL_HAS) return true;
+    var app = getApp(), cmd = app && app.extensionManager && app.extensionManager.command;
+    try {
+      var list = cmd && cmd.commands;
+      if (list && typeof list.some === 'function') NL_HAS = list.some(function (c) { return !!c && c.id === NL_CMD; });
+    } catch (e) {}
+    return NL_HAS;
+  }
+
+  /* one of the frontend's stores, or null */
+  function nlStore(id) {
+    try {
+      if (!NL_PINIA) {
+        var el = document.getElementById('vue-app') || document.querySelector('[data-v-app]');
+        var va = el && el.__vue_app__, gp = va && va.config && va.config.globalProperties;
+        NL_PINIA = (gp && gp.$pinia && gp.$pinia._s && typeof gp.$pinia._s.get === 'function') ? gp.$pinia : null;
+      }
+      return (NL_PINIA && NL_PINIA._s.get(id)) || null;
+    } catch (e) { return null; }
+  }
+
+  function nlScope(g) {
+    var root = g && (g.rootGraph || g);
+    return (g && root && g.id != null && root.id != null) ? { rootGraphId: String(root.id), owningGraphId: String(g.id) } : null;
+  }
+
+  /* a link's presentation ({ hidden, label }), or null for a plain one */
+  function nlPres(g, linkId) {
+    var st = nlStore('linkPresentation'), sc = nlScope(g);
+    if (!st || !sc || linkId == null || typeof st.getPresentation !== 'function') return null;
+    try {
+      var p = st.getPresentation(sc, linkId);
+      return p ? { hidden: p.hidden === true, label: typeof p.label === 'string' ? p.label : undefined } : null;
+    } catch (e) { return null; }
+  }
+
+  function nlSetPres(g, linkId, pres) {
+    var st = nlStore('linkPresentation'), sc = nlScope(g);
+    if (!st || !sc || linkId == null || !pres || typeof st.patch !== 'function') return false;
+    try { st.patch(sc, linkId, { hidden: pres.hidden === true, label: pres.label }); return true; } catch (e) { return false; }
+  }
+
+  /* the name a named link shows, or '' (a plain link, or one only hidden) */
+  function nlLabel(pres) {
+    return (pres && pres.hidden && typeof pres.label === 'string') ? pres.label.trim() : '';
+  }
+
+  /* Reroutes and Primitives change their type in place: ComfyUI never names their wires */
+  function nlCanHold(n) {
+    return !!n && n.type !== 'Reroute' && n.type !== 'PrimitiveNode';
+  }
+
+  /* the key each output's names are kept under: its name, or # and its type, a repeat made unique the way
+     ComfyUI does it (name#1, name#2…) */
+  function nlOutKeys(node) {
+    var names = ((node && node.outputs) || []).map(function (o) { return (o && o.name) || ('#' + (o && o.type)); });
+    var reserved = {}, used = {};
+    names.forEach(function (n) { reserved[n] = 1; });
+    return names.map(function (n) {
+      var u = n, i = 1;
+      if (used[n]) {
+        while (used[n + '#' + i] || reserved[n + '#' + i]) i++;
+        u = n + '#' + i;
+      }
+      used[u] = 1;
+      return u;
+    });
+  }
+
+  function nlOutId(g, node, slot) {
+    var root = g && (g.rootGraph || g), k = nlOutKeys(node)[slot];
+    return (root && root.id != null && node && k != null)
+      ? [String(root.id), encodeURIComponent(String(node.id)), encodeURIComponent(k)].join(':') : '';
+  }
+
+  /* the names an output holds: [{ name, label }] */
+  function nlOutNames(g, node, slot) {
+    var st = nlStore('outputName'), id = nlOutId(g, node, slot);
+    if (!st || !id || typeof st.get !== 'function') return [];
+    try {
+      var v = st.get(id);
+      return Array.isArray(v) ? v.map(function (x) { return { name: String(x.name), label: String(x.label) }; }) : [];
+    } catch (e) { return []; }
+  }
+
+  function nlSetOutNames(g, node, slot, names) {
+    var st = nlStore('outputName'), id = nlOutId(g, node, slot);
+    if (!st || !id || typeof st.set !== 'function') return false;
+    try {
+      if (names && names.length) {
+        var root = g.rootGraph || g;
+        if (root.extra) root.extra.outputNamesVersion = 1;
+      }
+      st.set(id, names && names.length ? names : undefined);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* the output that holds a name, of this type: { node, slot }, or null */
+  function nlHolder(g, label, type) {
+    var hit = null;
+    if (!label) return null;
+    allNodes(g).forEach(function (n) {
+      if (hit || !nlCanHold(n)) return;
+      (n.outputs || []).forEach(function (o, j) {
+        if (hit || !o || (type != null && String(o.type) !== String(type))) return;
+        if (nlOutNames(g, n, j).some(function (x) { return x.label === label; })) hit = { node: n, slot: j };
+      });
+    });
+    return hit;
+  }
+
+  /* the name a link from this output can show: the one asked for if the output holds it, else its first one */
+  function nlHeld(g, node, slot, label) {
+    var names = nlOutNames(g, node, slot);
+    if (names.some(function (x) { return x.label === label; })) return label;
+    return names.length ? names[0].label : label;
+  }
+
+  /* the wires out of these nodes that Named Links would name: every one that is not a named link yet, into a
+     node that can take one (what ComfyUI's command names) */
+  function nlToName(g, nodes) {
+    var out = [];
+    if (!g || !nlStore('linkPresentation')) return out;
+    (nodes || []).forEach(function (n) {
+      if (!nlCanHold(n)) return;
+      (n.outputs || []).forEach(function (o, slot) {
+        ((o && o.links) || []).forEach(function (lid) {
+          var l = linkById(g, lid), t = l && g.getNodeById ? g.getNodeById(l.target_id) : null;
+          if (!l || !t || !nlCanHold(t) || nlLabel(nlPres(g, lid))) return;
+          out.push({ node: n, slot: slot, link: l });
+        });
+      });
+    });
+    return out;
+  }
+
+  /* the nodes a press works on: the selection, or the node under the hotbox */
+  function nlNodes(node) {
+    var sel = selNodes();
+    return sel.length ? sel : (node ? [node] : []);
+  }
+
+  /* When Named Links cannot run here: a short line saying when it does, or '' */
+  function nlWhy(node) {
+    if (!nlCmdOn()) return 'needs ComfyUI\'s frontend 1.62 or newer';
+    var g = getGraph(), nodes = nlNodes(node);
+    if (!nodes.length) return 'works on a node with wires out: open the hotbox over one, or select some';
+    if (nlToName(g, nodes).length) return '';
+    var named = nodes.some(function (n) {
+      return (n.outputs || []).some(function (o) {
+        return ((o && o.links) || []).some(function (lid) { return !!nlLabel(nlPres(g, lid)); });
+      });
+    });
+    return named ? 'its wires are named links already' : 'works on a node with wires out';
+  }
+
+  /* Named Links: every wire out of the selection (or the node under the hotbox) becomes a named link, shown as
+     its output's name at both ends, by ComfyUI's own command: one Ctrl+Z takes it back */
+  function actNamedLinks(node) {
+    var g = getGraph(), c = getCanvas(), app = getApp();
+    var cmd = app && app.extensionManager && app.extensionManager.command;
+    var why = nlWhy(node);
+    if (!g || !c || !cmd || typeof cmd.execute !== 'function' || why) {
+      setStatus('error', 'Named Links: ' + (why || 'needs ComfyUI\'s frontend 1.62 or newer'));
+      return;
+    }
+    var nodes = nlNodes(node), todo = nlToName(g, nodes), picked = !selNodes().length;
+    /* the command works on the selection: the node under the hotbox is selected for it, and let go after */
+    if (picked) { try { c.selectNodes(nodes); } catch (e) {} }
+    var done = function () {
+      if (picked) { try { if (c.deselectAll) c.deselectAll(); } catch (e) {} }
+      var names = [], made = 0;
+      todo.forEach(function (t) {
+        var lb = nlLabel(nlPres(g, t.link.id));
+        if (!lb) return;
+        made++;
+        if (names.indexOf(lb) < 0) names.push(lb);
+      });
+      try { g.setDirtyCanvas(true, true); } catch (e) {}
+      var who = nodes.length === 1 ? (nodes[0].title || nodes[0].type) : nodes.length + ' nodes';
+      setStatus(made ? 'ok' : 'error', made
+        ? '\u29df Named links: ' + made + (made === 1 ? ' wire' : ' wires') + ' from ' + who + ' \u00b7 ' + names.join(', ')
+        : 'Named Links: ComfyUI named no wire');
+    };
+    var r = null;
+    try { r = cmd.execute(NL_CMD); } catch (e) { setStatus('error', 'Named Links: ' + msgOf(e)); return; }
+    if (r && typeof r.then === 'function') r.then(done, function (e) { setStatus('error', 'Named Links: ' + msgOf(e)); });
+    else done();
+  }
+
+  /* ---------------------------------------------------------------------
    * 9. LOAD IN CANVAS (Alt+R) & PNG METADATA READERS
    * --------------------------------------------------------------------- */
   function producedImages(node) {
@@ -6878,8 +7129,17 @@
     if (Object.keys(reg).length) {
       wf.nodes.forEach(function (n) { var t = n && n.type; if (t && !reg[t] && !sub[t]) missing[t] = 1; });
     }
+    /* a named link (ComfyUI 1.62) stays one: the file keeps its name beside it (extra.linkPresentation), a copy
+       on the link itself */
+    var lp = (wf.extra && wf.extra.linkPresentation) || {};
     var links = (wf.links || []).map(function (l) {
-      return Array.isArray(l) ? { id: l[0], origin_id: l[1], origin_slot: l[2], target_id: l[3], target_slot: l[4], type: l[5] } : l;
+      var o = Array.isArray(l) ? { id: l[0], origin_id: l[1], origin_slot: l[2], target_id: l[3], target_slot: l[4], type: l[5] } : l;
+      var p = o && typeof o === 'object' && o.hidden === undefined ? lp[String(o.id)] : null;
+      if (p && typeof p === 'object') {
+        if (p.hidden === true) o.hidden = true;
+        if (typeof p.label === 'string') o.label = p.label;
+      }
+      return o;
     }).filter(function (l) { return l && typeof l === 'object'; });
     var data = { nodes: wf.nodes, links: links, groups: wf.groups || [], reroutes: [], subgraphs: defs };
     /* the paste puts the block's corner (node positions and group corners) on the position given; the box adds
@@ -8222,6 +8482,8 @@
     var c = getCanvas();
     var ds = c && c.ds;
     if (!c || !ds || !ds.offset) return false;
+    /* a walk's camera that is still sliding stops here */
+    WK.raf++;
     if (NZ.prev && (!sel.length || nzKey(sel) === NZ.key)) {
       var p = NZ.prev;
       NZ.prev = null; NZ.key = '';
@@ -8258,6 +8520,415 @@
     setStatus('ok', '⌖ Zoomed to ' + (sel.length === 1 ? (sel[0].title || sel[0].type) : sel.length + ' nodes')
       + ' — press "." again to return');
     return true;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 12b. UPSTREAM / DOWNSTREAM ("[" and "]")
+   * [ walks from the selected node (or the node under the hotbox) up a wire to the node that feeds it, ] down to
+   * the node it feeds. That node is selected and the camera slides to it at the same zoom (out only when it does
+   * not fit), so the next press walks on from there, as you move through a Nuke tree. [ takes the input of the
+   * kind the node puts out (a KSampler's latent_image), else the first wired one. ⇧[ takes the last step again by
+   * the next input of the node it left, ⇧] by the next node that one feeds. ] right after [ goes back down the
+   * wire it came up, and [ after ]; ⇧] right after [ goes down by another wire, and ⇧[ after ]. "." brings back the view from before the walk, as it does after Zoom to
+   * Selection. It passes Reroutes (ComfyUI's own reroute dots are part of the wire), goes from a Get to its Set
+   * and from a Set to every Get, walks named and hidden links like any wire (to ComfyUI they are wires), comes
+   * out of a subgraph through its inputs and outputs, and stops on a subgraph node: it never goes in. An odd
+   * graph only ends the walk, and the status line says why
+   * --------------------------------------------------------------------- */
+  var WK = { trail: [], at: null, atGraph: null, raf: 0, from: {} };
+
+  /* the subgraph node each subgraph was opened from, so a walk out of it comes out of that one */
+  listen(document, 'subgraph-opened', function (e) {
+    try {
+      var d = e && e.detail;
+      if (d && d.subgraph && d.fromNode && d.subgraph.id != null) WK.from[d.subgraph.id] = d.fromNode;
+    } catch (er) {}
+  }, true);
+
+  function wkName(n) {
+    if (!n) return 'node';
+    if (isRerouteNode(n)) return 'Reroute';
+    return String(n.title || n.type || n.comfyClass || ('#' + n.id));
+  }
+
+  function wkSlotName(s, i) {
+    return String((s && (s.label || s.localized_name || s.name)) || ('#' + ((+i || 0) + 1)));
+  }
+
+  /* the ids that a subgraph's own input and output nodes have in its links */
+  function wkIoId(g, which) {
+    var io = g && (which === 'in' ? g.inputNode : g.outputNode);
+    return (io && io.id != null) ? io.id : (which === 'in' ? -10 : -20);
+  }
+
+  function wkInSub(g) {
+    return !!(g && g.rootGraph && g.rootGraph !== g);
+  }
+
+  function wkSetOf(g, nm) {
+    if (!nm) return null;
+    var all = allNodes(g);
+    for (var i = 0; i < all.length; i++) if (isSetNode(all[i]) && setGetName(all[i]) === nm) return all[i];
+    return null;
+  }
+
+  function wkGetsOf(g, nm) {
+    return nm ? allNodes(g).filter(function (n) { return isGetNode(n) && setGetName(n) === nm; }) : [];
+  }
+
+  function wkFeeds(n) {
+    return ((n && n.outputs) || []).some(function (o) { return !!(o && o.links && o.links.length); });
+  }
+
+  function wkVia(via, what) {
+    return via.indexOf(what) >= 0 ? via : via.concat([what]);
+  }
+
+  /* what feeds input `slot` of n, past Reroutes and from a Get to what feeds its Set: { node, via }, or
+     { sub: k, via } when the wire comes in through input k of the subgraph this graph is, or null */
+  function wkUp(g, n, slot) {
+    var via = [], seen = {}, cur = n, s = slot, inId = wkIoId(g, 'in'), sub = wkInSub(g);
+    seen[n.id] = 1;
+    for (var hop = 0; hop < 64; hop++) {
+      var inp = cur.inputs && cur.inputs[s];
+      var l = (inp && inp.link != null) ? linkById(g, inp.link) : null;
+      if (!l) return hop ? { node: cur, via: via } : null;
+      if (sub && l.origin_id === inId) return { sub: l.origin_slot, via: via };
+      var o = g.getNodeById ? g.getNodeById(l.origin_id) : null;
+      if (!o) return hop ? { node: cur, via: via } : null;
+      if (seen[o.id]) return { node: o, via: via };
+      seen[o.id] = 1;
+      if (isRerouteNode(o) && o.inputs && o.inputs[0] && o.inputs[0].link != null) {
+        via = wkVia(via, 'a Reroute');
+        cur = o; s = 0;
+        continue;
+      }
+      if (isGetNode(o)) {
+        var nm = setGetName(o), st = wkSetOf(g, nm);
+        if (st && !seen[st.id] && st.inputs && st.inputs[0] && st.inputs[0].link != null) {
+          seen[st.id] = 1;
+          via = wkVia(via, 'Set / Get “' + nm + '”');
+          cur = st; s = 0;
+          continue;
+        }
+      }
+      return { node: o, via: via };
+    }
+    return null;
+  }
+
+  /* the nodes n feeds, past Reroutes and from a Set to what each of its Gets feeds, by n's outputs in order and
+     then top to bottom: [{ node, slot, via }], or { sub: k, via } for a wire into output k of the subgraph this
+     graph is. only: the wires out of that one output of n */
+  function wkDown(g, n, only) {
+    var out = [], seen = {}, outId = wkIoId(g, 'out'), sub = wkInSub(g);
+    seen[n.id] = 1;
+    /* oi0: the output of n the wire left from, which a node further on keeps */
+    var walk = function (cur, via, depth, first, oi0) {
+      if (depth > 64) return;
+      ((cur && cur.outputs) || []).forEach(function (o, oi) {
+        if (first && only != null && oi !== only) return;
+        ((o && o.links) || []).forEach(function (lid) {
+          var l = linkById(g, lid);
+          if (!l) return;
+          var k = first ? oi : oi0;
+          if (sub && l.target_id === outId) { add({ sub: l.target_slot, via: via, oi: k, y: Infinity }); return; }
+          var t = g.getNodeById ? g.getNodeById(l.target_id) : null;
+          if (!t || t === n) return;
+          if (!seen[t.id]) {
+            if (isRerouteNode(t) && wkFeeds(t)) {
+              seen[t.id] = 1;
+              walk(t, wkVia(via, 'a Reroute'), depth + 1, false, k);
+              return;
+            }
+            if (isSetNode(t)) {
+              var nm = setGetName(t), gs = wkGetsOf(g, nm).filter(function (x) { return !seen[x.id] && wkFeeds(x); });
+              if (gs.length) {
+                seen[t.id] = 1;
+                gs.forEach(function (gn) {
+                  seen[gn.id] = 1;
+                  walk(gn, wkVia(via, 'Set / Get “' + nm + '”'), depth + 1, false, k);
+                });
+                return;
+              }
+            }
+          }
+          add({ node: t, slot: l.target_slot, via: via, oi: k, y: +((t.pos && t.pos[1]) || 0) });
+        });
+      });
+    };
+    var add = function (m) {
+      if (out.some(function (x) { return m.node ? x.node === m.node : (!x.node && x.sub === m.sub); })) return;
+      out.push(m);
+    };
+    walk(n, [], 0, true, 0);
+    /* a Set feeds what its Gets feed */
+    if (only == null && isSetNode(n)) {
+      var nm0 = setGetName(n);
+      wkGetsOf(g, nm0).forEach(function (gn) {
+        if (seen[gn.id] || !wkFeeds(gn)) return;
+        seen[gn.id] = 1;
+        walk(gn, ['Set / Get “' + nm0 + '”'], 1, false, 0);
+      });
+    }
+    /* by the output they come from, then top to bottom on the canvas */
+    out.sort(function (a, b) { return (a.oi - b.oi) || (a.y - b.y); });
+    return out;
+  }
+
+  /* n's wired inputs, each with what feeds it */
+  function wkIns(g, n) {
+    var list = [];
+    ((n && n.inputs) || []).forEach(function (inp, i) {
+      if (!inp || inp.link == null) return;
+      var r = wkUp(g, n, i);
+      if (r) list.push({ i: i, name: wkSlotName(inp, i), type: String(inp.type || ''), r: r });
+    });
+    /* a Get is fed by what feeds its Set (by the Set itself when nothing does) */
+    if (!list.length && isGetNode(n)) {
+      var nm = setGetName(n), st = wkSetOf(g, nm), bus = 'Set / Get “' + nm + '”';
+      if (st) {
+        var up = (st.inputs && st.inputs[0] && st.inputs[0].link != null) ? wkUp(g, st, 0) : null;
+        var vv = [bus];
+        ((up && up.via) || []).forEach(function (x) { vv = wkVia(vv, x); });
+        list.push({ i: -1, name: '', type: '', r: up ? { node: up.node, sub: up.sub, via: vv } : { node: st, via: [] } });
+      }
+    }
+    return list;
+  }
+
+  /* the main pipe: the input of the kind the node puts out (a KSampler's latent_image), else the first wired one */
+  function wkMain(n, list) {
+    var t = String((n && n.outputs && n.outputs[0] && n.outputs[0].type) || '');
+    if (t && t !== '*') {
+      for (var k = 0; k < list.length; k++) if (list[k].type === t) return k;
+    }
+    return 0;
+  }
+
+  /* the subgraph node this subgraph sits in, and the graph around it: the one it was opened from, else the first
+     one found */
+  function wkHost(g) {
+    var rec = g && WK.from[g.id];
+    try {
+      if (rec && rec.subgraph === g && rec.graph && rec.graph.getNodeById && rec.graph.getNodeById(rec.id) === rec) return { node: rec, graph: rec.graph };
+    } catch (e) {}
+    var root = (g && g.rootGraph) || null, graphs = root ? [root] : [];
+    try {
+      if (root && root.subgraphs && root.subgraphs.forEach) root.subgraphs.forEach(function (sg) { if (sg !== g) graphs.push(sg); });
+    } catch (e) {}
+    for (var i = 0; i < graphs.length; i++) {
+      var ns = allNodes(graphs[i]);
+      for (var j = 0; j < ns.length; j++) if (ns[j] && ns[j].subgraph === g) return { node: ns[j], graph: graphs[i] };
+    }
+    return null;
+  }
+
+  /* the subgraph node's input (or output) that is the subgraph's own input (output) k */
+  function wkHostSlot(host, g, k, side) {
+    var w = ((side === 'in' ? g.inputs : g.outputs) || [])[k];
+    var arr = (side === 'in' ? host.inputs : host.outputs) || [], i;
+    for (i = 0; i < arr.length; i++) if (w && arr[i] && arr[i]._subgraphSlot === w) return i;
+    for (i = 0; i < arr.length; i++) if (w && w.name && arr[i] && arr[i].name === w.name) return i;
+    return (k >= 0 && k < arr.length) ? k : -1;
+  }
+
+  /* the camera slides to the node at the zoom it has (out only when the node does not fit), and "." comes back
+     to the view from before the walk. own: measure the node by its own size, as just out of a subgraph the page
+     still shows the subgraph's nodes, and one of them can have this node's id */
+  function wkGlide(n, own) {
+    var c = getCanvas(), ds = c && c.ds;
+    if (!c || !ds || !ds.offset || !n || !n.pos) return false;
+    var home = NZ.prev || { scale: ds.scale, offset: [ds.offset[0], ds.offset[1]] };
+    var v = visBox(own ? { pos: n.pos, size: n.size, flags: n.flags } : n), b = [v.x, v.y - 32, v.w, v.h + 32];
+    var el = c.canvas;
+    var W = (el && (el.clientWidth || el.width)) || window.innerWidth;
+    var H = (el && (el.clientHeight || el.height)) || window.innerHeight;
+    /* room for the side bar on the left and the top bar above, as revealNodes keeps */
+    var mL = 90, mR = 50, mT = 110, mB = 70;
+    var s0 = ds.scale, ox0 = ds.offset[0], oy0 = ds.offset[1];
+    var s1 = Math.min(s0, (W - mL - mR) / b[2], (H - mT - mB) / b[3]);
+    if (!(s1 > 0) || !isFinite(s1)) s1 = s0;
+    var ox1 = (mL + (W - mL - mR) / 2) / s1 - (b[0] + b[2] / 2);
+    var oy1 = (mT + (H - mT - mB) / 2) / s1 - (b[1] + b[3] / 2);
+    NZ.prev = home;
+    NZ.key = nzKey([n]);
+    var tok = ++WK.raf, t0 = 0, dur = 260;
+    var put = function (e) {
+      ds.scale = s0 + (s1 - s0) * e;
+      ds.offset[0] = ox0 + (ox1 - ox0) * e;
+      ds.offset[1] = oy0 + (oy1 - oy0) * e;
+      try { c.setDirty(true, true); } catch (er) {}
+    };
+    if (document.hidden) { put(1); return true; }
+    var step = function (now) {
+      if (tok !== WK.raf) return;
+      if (!t0) t0 = now;
+      var k = Math.min(1, (now - t0) / dur);
+      put(1 - Math.pow(1 - k, 3));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return true;
+  }
+
+  /* to n, in graph gr: selected, the camera on it, and what happened in the status line */
+  function wkGo(n, gr, text, cross) {
+    var c = getCanvas();
+    if (!c || !n) return false;
+    if (cross && gr && gr !== getGraph()) {
+      /* the view "." would come back to is in the subgraph */
+      NZ.prev = null;
+      NZ.key = '';
+      try { c.setGraph(gr); } catch (e) { setStatus('error', 'Could not leave the subgraph: ' + msgOf(e)); return false; }
+    }
+    try { if (c.selectNodes) c.selectNodes([n]); } catch (e) {}
+    WK.at = n;
+    WK.atGraph = gr || getGraph();
+    var done = function () {
+      try { wkGlide(n, !!cross); } catch (e) {}
+      setStatus('ok', text + ' · . goes back');
+    };
+    /* ComfyUI has put the view of the graph around the subgraph back by now; the page catches up a moment later */
+    if (cross) setTimeout(done, 60);
+    else done();
+    return true;
+  }
+
+  /* out of the subgraph g, through its input (up) or output (down) k: onto what feeds that input outside, or
+     what that output feeds outside, else onto the subgraph node itself */
+  function wkOut(g, dir, k) {
+    var arrow = dir === 'up' ? '↑ ' : '↓ ', names = [], land = null, P = null, tail = '';
+    /* a wire that goes on out of the subgraph around it too is followed out of that one as well */
+    for (var lvl = 0; lvl < 16; lvl++) {
+      var h = wkHost(g), sgName = String((g && g.name) || (h && wkName(h.node)) || 'subgraph');
+      if (!h || !h.node || !h.graph) {
+        if (!land) { setStatus('error', arrow + 'the way out of the subgraph “' + sgName + '” was not found'); return false; }
+        break;
+      }
+      names.push('“' + sgName + '”');
+      var hn = h.node, hs = wkHostSlot(hn, g, k, dir === 'up' ? 'in' : 'out');
+      var slotNm = wkSlotName(((dir === 'up' ? g.inputs : g.outputs) || [])[k], k);
+      P = h.graph; land = hn; tail = '';
+      if (dir === 'up') {
+        var r = hs >= 0 ? wkUp(P, hn, hs) : null;
+        if (r && r.node) { land = r.node; tail = ' · ' + wkName(r.node) + ', into its ' + slotNm; break; }
+        if (r && r.sub != null) { g = P; k = r.sub; continue; }
+        tail = ': its ' + slotNm + ' is not wired outside it';
+        break;
+      }
+      var d = hs >= 0 ? wkDown(P, hn, hs) : [];
+      var dn = d.filter(function (x) { return !!x.node; });
+      if (dn.length) { land = dn[0].node; tail = ' · ' + wkName(dn[0].node) + ', from its ' + slotNm + (dn.length > 1 ? ' (1 of ' + dn.length + ')' : ''); break; }
+      if (d.length) { g = P; k = d[0].sub; continue; }
+      tail = ': its ' + slotNm + ' feeds nothing outside it';
+      break;
+    }
+    var text = arrow + (names.length > 1 ? 'out of the subgraphs ' + names.join(' and ') : 'out of the subgraph ' + names[0]) + tail;
+    /* a new walk starts out here: ] never goes back into the subgraph */
+    WK.trail = [];
+    return wkGo(land, P, text, true);
+  }
+
+  /* takes list[k] from node p */
+  function wkTake(g, p, dir, list, k) {
+    var e = list[k];
+    if (!e) return false;
+    var of = list.length > 1 ? (k + 1) + ' of ' + list.length : '';
+    var via = function (v) { return v && v.length ? ', through ' + v.join(' and ') : ''; };
+    if (dir === 'up' && e.r && e.r.node) {
+      WK.trail.push({ dir: 'up', from: p, to: e.r.node, slot: e.i });
+      return wkGo(e.r.node, g, '↑ ' + wkName(e.r.node) + via(e.r.via) + ' · ' + (e.name ? e.name + ' of ' : 'into ') + wkName(p) + (of ? ' (' + of + ')' : ''), false);
+    }
+    if (dir === 'down' && e.node) {
+      WK.trail.push({ dir: 'down', from: p, to: e.node, slot: e.slot });
+      return wkGo(e.node, g, '↓ ' + wkName(e.node) + via(e.via) + (of ? ' · ' + of + ' fed by ' + wkName(p) : ''), false);
+    }
+    return wkOut(g, dir, dir === 'up' ? e.r.sub : e.sub);
+  }
+
+  /* where a walk starts: the selected node (of several, the one the last step landed on, else the one under the
+     pointer, else the first), else the node under the pointer */
+  function wkStart() {
+    var sel = selNodes();
+    if (sel.length === 1) return sel[0];
+    if (sel.length > 1) {
+      if (WK.at && sel.indexOf(WK.at) >= 0) return WK.at;
+      var hov = hbNode();
+      return sel.indexOf(hov) >= 0 ? hov : sel[0];
+    }
+    return hbNode();
+  }
+
+  function wkStep(start, dir, side) {
+    var g = getGraph(), c = getCanvas();
+    if (!g || !c) return false;
+    var n = start || wkStart();
+    if (!n) { setStatus('error', (dir === 'up' ? 'Upstream' : 'Downstream') + ': select a node first, or open the hotbox over one'); return false; }
+    /* the steps that led here: a walk from anywhere else starts a new one */
+    if (WK.at !== n || WK.atGraph !== g) WK.trail = [];
+    var top = WK.trail[WK.trail.length - 1];
+    var alive = function (x) { try { return !!x && g.getNodeById(x.id) === x; } catch (e) { return false; } };
+    /* ] after [ (and [ after ]): back the way you came */
+    if (top && top.dir !== dir && alive(top.from)) {
+      if (!side) {
+        WK.trail.pop();
+        return wkGo(top.from, g, (dir === 'up' ? '↑ ' : '↓ ') + 'back to ' + wkName(top.from) + ', the way you came', false);
+      }
+      /* ⇧] after [ (and ⇧[ after ]): on, by another wire than the one you came along */
+      var all = dir === 'up' ? wkIns(g, n) : wkDown(g, n);
+      var other = all.filter(function (x) { return (dir === 'up' ? (x.r && x.r.node) : x.node) !== top.from; });
+      if (!other.length) {
+        setStatus('ok', dir === 'up' ? '↑ ' + wkName(n) + ' has no other wired input' : '↓ ' + wkName(n) + ' feeds nothing else');
+        return false;
+      }
+      return wkTake(g, n, dir, all, all.indexOf(dir === 'up' ? other[wkMain(n, other)] : other[0]));
+    }
+    /* ⇧: the last step again, by the next wire of the node it left */
+    if (side && top && top.dir === dir && alive(top.from)) {
+      var p = top.from, a;
+      if (dir === 'up') {
+        var il = wkIns(g, p), ik = 0;
+        if (il.length < 2) { setStatus('ok', '↑ ' + wkName(p) + ' has no other wired input'); return false; }
+        for (a = 0; a < il.length; a++) if (il[a].i === top.slot) ik = a;
+        WK.trail.pop();
+        return wkTake(g, p, 'up', il, (ik + 1) % il.length);
+      }
+      var dl = wkDown(g, p), dk = 0;
+      if (dl.length < 2) { setStatus('ok', '↓ ' + wkName(p) + ' feeds nothing else'); return false; }
+      for (a = 0; a < dl.length; a++) if (dl[a].node === top.to) dk = a;
+      WK.trail.pop();
+      return wkTake(g, p, 'down', dl, (dk + 1) % dl.length);
+    }
+    if (dir === 'up') {
+      var ins = wkIns(g, n);
+      if (!ins.length) { setStatus('error', 'Nothing feeds ' + wkName(n)); return false; }
+      return wkTake(g, n, 'up', ins, wkMain(n, ins));
+    }
+    var outs = wkDown(g, n);
+    if (!outs.length) { setStatus('error', wkName(n) + ' feeds nothing'); return false; }
+    return wkTake(g, n, 'down', outs, 0);
+  }
+
+  /* dir 'up' or 'down'; side: ⇧, the next wire. Never throws: what went wrong goes to the status line */
+  function actWalk(node, dir, side) {
+    var d = dir === 'down' ? 'down' : 'up';
+    try { return wkStep(node || null, d, !!side); }
+    catch (e) {
+      setStatus('error', (d === 'up' ? 'Upstream' : 'Downstream') + ': ' + msgOf(e));
+      return false;
+    }
+  }
+
+  /* why a bar's Upstream / Downstream is dimmed on this node, or '' */
+  function wkWhy(dir, node) {
+    if (!node) return 'works on a node: open the hotbox over one';
+    var g = getGraph();
+    if (!g) return '';
+    try {
+      if (dir === 'up') return wkIns(g, node).length ? '' : 'nothing feeds this node';
+      return wkDown(g, node).length ? '' : 'this node feeds nothing';
+    } catch (e) { return ''; }
   }
 
   /* L: arrange the selection as Nuke's L does. Wired nodes go into columns that follow the wires (each one a
@@ -11225,6 +11896,7 @@
     if (n && isCropNode(n) && !typing) { cropEditOpen(n); return; }
     if (n && isPainterNode(n) && !typing) { paintEditOpen(n); return; }
     if (n && isBoxNode(n) && !typing) { boxEditOpen(n); return; }
+    if (n && !typing && !(t && t.ta) && hbCmdEditOpen(n)) return;
     if (t && (t.ta || t.w)) { lupaOpen(t); return; }
     if (n) {
       var w = lupaWidget(n);
@@ -11248,7 +11920,7 @@
     left: 0,
     right: 0,
     hub: false,
-    drawer: '',        /* '' | 'addcustom' | 'tools' | 'models' | 'subs' | 'search' */
+    drawer: '',        /* '' | 'addcustom' | 'tools' | 'models' | 'subs' | 'search' | 'cmds' */
     customTarget: 'add', /* 'add' | 'tools' | 'bot' */
     customTab: 'nodes',  /* 'nodes' | 'tools' | 'models' | 'subs' */
     editMode: false,
@@ -11449,6 +12121,7 @@
       rrstraight: { id: 'rrstraight', icon: 'rrStraight', label: 'Straighten',     kbd: '',  fn: function () { actRerouteStraighten(node); } },
       rrbus:      { id: 'rrbus',      icon: 'set',        label: 'To Set / Get',   kbd: '',  fn: function () { actRerouteToBus(node); } },
       rrout:      { id: 'rrout',      icon: 'scissors',   label: 'Take Out',       kbd: '',  fn: function () { actRerouteOut(node); } },
+      nlinks:     { id: 'nlinks',     icon: 'namedLink',  label: 'Named Links',    kbd: '',  fn: function () { actNamedLinks(node); } },
       set:        { id: 'set',        icon: 'set',        label: 'Set / Get Bus',  kbd: 'S', fn: function () { addSetNode(node); } },
       setinh:     { id: 'setinh',     icon: 'set',        label: 'Inherit Name',   kbd: 'C', fn: function () { actSetInherit(node); } },
       addget:     { id: 'addget',     icon: 'plus',       label: 'Paired Get',     kbd: '',  fn: function () { addGetNode(node); } },
@@ -11461,6 +12134,8 @@
       replicate:  { id: 'replicate',  icon: 'copy',       label: 'Replicate',      kbd: '',  fn: function () { actReplicate(node); } },
       /* lit on an OCIO Read that holds: a press takes the hold off */
       hold:       { id: 'hold',       icon: 'hold',       label: '8n+1 Hold',      kbd: '',  cls: holdLit(node) ? 'shb-btn-on' : '', fn: function () { actHold(node); } },
+      walkup:     { id: 'walkup',     icon: 'walkUp',     label: 'Upstream',       kbd: '[', fn: function () { actWalk(node, 'up', false); } },
+      walkdown:   { id: 'walkdown',   icon: 'walkDown',   label: 'Downstream',     kbd: ']', fn: function () { actWalk(node, 'down', false); } },
       render:     { id: 'render',     icon: 'play',       label: 'Render Selected', kbd: '⇧R', fn: function () { actRenderSelected(); } },
       stitch:     { id: 'stitch',     icon: 'stitch',     label: 'Super Stitch',   kbd: '',  fn: function () { actStitch(node); } },
       stitchupd:  { id: 'stitchupd',  icon: 'sync',       label: 'Update Stitch',  kbd: '',  fn: function () { actStitchUpdate(node); } },
@@ -11485,6 +12160,8 @@
       ksamp:      { id: 'ksamp',      icon: 'model',      label: 'KSampler',       kbd: '',  fn: function () { hbCreate('KSampler', node); } },
       note:       { id: 'note',       icon: 'label',      label: 'Add Label',      kbd: 'L', fn: function () { labelOpen(null); } }
     };
+    /* Named Links is ComfyUI's own command (frontend 1.62): where there is none, the tool is not there either */
+    if (!nlCmdOn()) delete map.nlinks;
     CROP_ASPECTS.forEach(function (ar) {
       map['ar_' + ar] = { id: 'ar_' + ar, icon: 'crop', label: ar, kbd: '', fn: function () { cropSet(node, ar, ''); } };
     });
@@ -11675,7 +12352,9 @@
     wf: 'useGetWf',
     xprompt: 'useExtractPrompt',
     phist: 'usePromptHistory',
-    hold: 'useHold'
+    hold: 'useHold',
+    nlinks: 'useNamedLinks',
+    walkup: 'useWalk', walkdown: 'useWalk'
   };
 
   function hbToolOn(tid) {
@@ -11803,6 +12482,8 @@
       if (tid === 'rrbus' && (!rrSource(rg, node) || !rrTargets(rg, node).length)) return 'works on a Reroute wired in and out';
     }
     if (tid === 'hold') return holdWhy(node);
+    if (tid === 'nlinks') return nlWhy(node);
+    if (tid === 'walkup' || tid === 'walkdown') return wkWhy(tid === 'walkup' ? 'up' : 'down', node);
     if (!node && /^(prev|loadcanvas|bypass|mute|seedtoggle|rename|reroute|set|addget|setinh|stitch|stitchupd|stitchswap)$/.test(tid)) {
       return 'works on a node: open the hotbox over one';
     }
@@ -11852,6 +12533,210 @@
 
   /* A node button leads with a plus; these nodes have an icon of their own, so on a bar of icons they read as one */
   var NODE_ICONS = { MaskPreview: 'maskPreview' };
+
+  /* ---- ComfyUI's own commands as buttons: 'cmd:<id>'. What ComfyUI's menus, keybindings and command palette run
+     is registered as a command (an id, a label, an icon, for a switch its state) in app.extensionManager.command,
+     so any of them can be a Hotbox button: what a new ComfyUI adds goes on a bar, with a key of its own, with no
+     new Hotbox. They are read each time (an extension may register one later). A ComfyUI without that command
+     (an older one, or the extension that adds it is not there) draws the button dimmed, and a press only says so.
+     Nothing here throws ---- */
+  function hbCmdStore() {
+    try {
+      var app = getApp(), c = app && app.extensionManager && app.extensionManager.command;
+      return c && typeof c.execute === 'function' ? c : null;
+    } catch (e) { return null; }
+  }
+
+  function hbCmdVal(v) {
+    try { v = typeof v === 'function' ? v() : v; } catch (e) { v = ''; }
+    return v == null ? '' : v;
+  }
+
+  /* every command this ComfyUI registered, or null where it lists none (an old ComfyUI) */
+  function hbCmdAll() {
+    var c = hbCmdStore(), list = null, out = [];
+    try { list = c && c.commands; } catch (e) { list = null; }
+    if (!list || typeof list.length !== 'number') return null;
+    try {
+      for (var i = 0; i < list.length; i++) if (list[i] && typeof list[i].id === 'string') out.push(list[i]);
+    } catch (e) {}
+    return out;
+  }
+
+  function hbCmdGet(id) {
+    var all = hbCmdAll() || [];
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
+
+  /* a label still in its translation key ('localMcp.title') says nothing */
+  function hbCmdText(v) {
+    var s = '';
+    try { s = String(hbCmdVal(v) || '').replace(/\s+/g, ' ').trim(); } catch (e) { s = ''; }
+    return /^[\w-]+(\.[\w-]+)+$/.test(s) ? '' : s;
+  }
+
+  /* a name for a command this ComfyUI does not have, from its id: 'Comfy.3DViewer.Open3DViewer' → 'Open 3D Viewer' */
+  function hbCmdGuess(id) {
+    var last = String(id || '').split('.').pop() || String(id || '');
+    return last.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/([0-9A-Z])([A-Z][a-z])/g, '$1 $2').trim() || String(id || '');
+  }
+
+  /* What a command shows. `long`: its own label (the list and the tips). `short`: the name on a bar, the shorter
+     one ComfyUI's menu gives it ("Minimap" for "Canvas Toggle Minimap"), when that still says what it does. `on`:
+     a switch's state (true / false), null for a command that is no switch. `sel`: it acts on the selection */
+  function hbCmdInfo(c) {
+    var id = String((c && c.id) || '');
+    var long = hbCmdText(c && c.label), menu = hbCmdText(c && c.menubarLabel), tip = hbCmdText(c && c.tooltip);
+    long = long || menu || hbCmdGuess(id);
+    var short = menu && menu.length < long.length && (/toggle/i.test(long) || /\s/.test(menu)) ? menu : long;
+    var icon = '';
+    try { icon = String(hbCmdVal(c && c.icon) || '').trim(); } catch (e) { icon = ''; }
+    if (!/^[\w\-\[\]:./ ]{1,80}$/.test(icon)) icon = '';
+    var on = null;
+    try { if (c && typeof c.active === 'function') on = !!c.active(); } catch (e) { on = null; }
+    return {
+      id: id, long: long, short: short, icon: icon, on: on,
+      tip: tip && tip !== long && tip !== short ? tip : '',
+      sel: /Selected|Selection/.test(id + ' ' + long),
+      graph: !!(c && c.mutatesGraph),
+      src: String((c && c.source) || '')
+    };
+  }
+
+  /* ComfyUI draws a command's icon from a class of its own stylesheet (Lucide's 'icon-[lucide--map]', PrimeIcons'
+     'pi pi-tags', 'mdi …', an extension's class). A class that draws nothing in this page gets Hotbox's ⌘ */
+  var HB_CMD_ICO_OK = {};
+  function hbCmdIcoOk(cls) {
+    if (!cls) return false;
+    if (Object.prototype.hasOwnProperty.call(HB_CMD_ICO_OK, cls)) return HB_CMD_ICO_OK[cls];
+    var ok = false;
+    try {
+      var i = document.createElement('i');
+      i.className = cls;
+      i.style.cssText = 'position:fixed;left:-99px;top:-99px;font-size:20px;visibility:hidden;pointer-events:none';
+      document.body.appendChild(i);
+      var cs = getComputedStyle(i), bf = getComputedStyle(i, '::before');
+      var mask = cs.webkitMaskImage || cs.maskImage || 'none', glyph = bf && bf.content;
+      ok = (mask && mask !== 'none') || (cs.backgroundImage && cs.backgroundImage !== 'none') ||
+        (!!glyph && glyph !== 'none' && glyph !== 'normal' && glyph !== '""') || i.offsetWidth > 0;
+      i.parentNode.removeChild(i);
+    } catch (e) { ok = false; }
+    HB_CMD_ICO_OK[cls] = ok;
+    return ok;
+  }
+
+  function hbCmdIco(cls, size) {
+    var s = size || 15;
+    if (!hbCmdIcoOk(cls)) return ico('cmd', s);
+    /* a font icon fills its em box, a masked one has the 24-grid's margin, like Hotbox's own */
+    var fs = /^(pi|mdi)\b/.test(cls) ? Math.round(s * 0.86) : s;
+    return '<i class="shb-ico shb-cico ' + esc(cls) + '" style="width:' + s + 'px;height:' + s + 'px;font-size:' + fs + 'px" aria-hidden="true"></i>';
+  }
+
+  /* the icon a bar item leads with: a command's is ComfyUI's own */
+  function hbItemIco(it, size) {
+    return it && it.kind === 'cmd' ? hbCmdIco(it.cIcon, size) : ico((it && it.icon) || 'plus', size);
+  }
+
+  /* actions keep the start of the bottom bar: Hotbox's tools and ComfyUI's commands */
+  function hbActKind(k) { return k === 'tool' || k === 'cmd'; }
+  function hbActUid(u) { return /^(tool|cmd):/.test(String(u || '')); }
+
+  /* Runs one. A command for "the selected nodes" takes the node the hotbox opened on when nothing is selected
+     (as Group does); one that changes the graph is one Ctrl+Z. What goes wrong is said in the status line */
+  function hbCmdRun(id, node) {
+    var store = hbCmdStore(), cmd = store ? hbCmdGet(id) : null;
+    if (!cmd) { setStatus('error', hbCmdGuess(id) + ': not in this ComfyUI'); return; }
+    var ci = hbCmdInfo(cmd), p = null;
+    function failed(err) { setStatus('error', ci.short + ': ' + (msgOf(err) || 'it did not run')); }
+    try {
+      if (ci.sel && node && !selNodes().length) {
+        var c = getCanvas();
+        if (c && c.selectNodes) c.selectNodes([node]);
+      }
+    } catch (e) {}
+    try {
+      p = ci.graph ? hbOneStep(function () { return store.execute(id); }) : store.execute(id);
+    } catch (e) { failed(e); return; }
+    if (p && typeof p.then === 'function') p.then(null, failed);
+  }
+
+  /* Alt+Z on a node Hotbox has no studio for opens ComfyUI's own editor, when this ComfyUI has one for it:
+     Create Layered Image the Layer Editor, Load 3D and Preview 3D the 3D viewer (ComfyUI adds that one once a
+     3D node is on the canvas). Its command works on one selected node, so the node is selected alone first */
+  var HB_CMD_EDITORS = [
+    { re: /^ImageCompositor$/, id: 'Comfy.LayerEditor.OpenLayerEditor' },
+    { re: /^(Load3D|Preview3D)(Advanced)?$/, id: 'Comfy.3DViewer.Open3DViewer' }
+  ];
+  function hbCmdEditOpen(n) {
+    var t = String((n && (n.comfyClass || n.type)) || ''), id = null;
+    for (var i = 0; i < HB_CMD_EDITORS.length && !id; i++) if (HB_CMD_EDITORS[i].re.test(t)) id = HB_CMD_EDITORS[i].id;
+    if (!id || !hbCmdStore() || !hbCmdGet(id)) return false;
+    try {
+      var c = getCanvas();
+      if (c && c.selectNodes) c.selectNodes([n]);
+    } catch (e) {}
+    hbCmdRun(id, n);
+    return true;
+  }
+
+  /* What the list leaves out, as it makes no sense from the hotbox: signing in and out, the help and community
+     links, the start screen's search, the widget under the pointer (the hotbox covers it), a developer's tools,
+     and the Mask Editor's own keys (they work inside the editor; opening it stays). A button made before still runs */
+  var HB_CMD_SKIP = /^(Comfy\.User\.|Comfy\.Help\.|Comfy\.ContactSupport$|Comfy\.Onboarding\.|Comfy\.ToggleHelpCenter$|Comfy\.NewTabStart\.|Comfy\.Dev\.|Comfy\.Graph\.ToggleWidgetPromotion$|Comfy\.MaskEditor\.(?!OpenMaskEditor$))|\.(ShowHelp|OpenHelpBrowser|Help)$/;
+
+  /* The list's sections, by what a command does (read from its id, first match wins). A command of an extension
+     goes under the extension's name; one that fits none, under More */
+  var HB_CMD_SECS = [
+    { name: 'Links', re: /Link/ },
+    { name: 'Editors', re: /Editor|Viewer|Clipspace/ },
+    { name: 'Selection', re: /Selected|Selection|^Comfy\.Graph\.|^Comfy\.Subgraph\.|^Comfy\.Canvas\.(Resize|SelectAll|CopySelected|PasteFromClipboard)/ },
+    { name: 'Workflow', re: /Workflow|^Comfy\.(Undo|Redo|BrowseTemplates|PublishSubgraph)$/ },
+    { name: 'Run', re: /^Comfy\.(Queue(?!\.ToggleOverlay)|Interrupt$|ClearPendingTasks$|Memory\.|RefreshNodeDefinitions$)/ },
+    { name: 'View', re: /^Comfy\.Canvas\.|^Comfy\.(ToggleTheme|ToggleCanvasInfo|ToggleLinear)$|^Workspace\.ToggleFocusMode$|^Experimental\./ },
+    { name: 'Panels', re: /^Workspace\.|^Comfy\.(ShowSettingsDialog|Queue\.ToggleOverlay|ToggleQPOV2)$/ },
+    { name: 'Manager', re: /Manager/ }
+  ];
+  var HB_CMD_ORDER = ['Selection', 'Links', 'View', 'Panels', 'Editors', 'Workflow', 'Run', 'Manager'];
+
+  function hbCmdSec(id) {
+    var head = String(id).split('.')[0];
+    if (head && !/^(Comfy|Workspace|Experimental)$/.test(head)) return head.replace(/([a-z])([A-Z])/g, '$1 $2');
+    for (var i = 0; i < HB_CMD_SECS.length; i++) if (HB_CMD_SECS[i].re.test(id)) return HB_CMD_SECS[i].name;
+    return 'More';
+  }
+
+  /* ComfyUI's own shortcut for it, for the tip: 'Alt+Shift+M' */
+  function hbCmdCombo(c) {
+    try {
+      var kb = c && c.keybinding, k = kb && kb.combo;
+      if (!k || !k.key) return '';
+      var key = String(k.key).length === 1 ? String(k.key).toUpperCase() : String(k.key);
+      return (k.ctrl ? 'Ctrl+' : '') + (k.alt ? 'Alt+' : '') + (k.shift ? 'Shift+' : '') + key;
+    } catch (e) { return ''; }
+  }
+
+  /* The commands the list offers, in sections (or, with a name typed, best match first): null where this ComfyUI
+     lists none */
+  function hbCmdList(q) {
+    var all = hbCmdAll();
+    if (!all) return null;
+    var rows = [];
+    all.forEach(function (c) {
+      if (HB_CMD_SKIP.test(c.id)) return;
+      var ci = hbCmdInfo(c);
+      ci.uid = 'cmd:' + c.id;
+      ci.sec = hbCmdSec(c.id);
+      ci.combo = hbCmdCombo(c);
+      rows.push(ci);
+    });
+    if (q) return hbRankBy(rows, q, function (r) { return [r.long, r.short, r.sec, r.id]; });
+    function rank(s) { var i = HB_CMD_ORDER.indexOf(s); return i >= 0 ? i : (s === 'More' ? 99 : 50); }
+    return rows.map(function (r, i) { return { r: r, i: i }; })
+      .sort(function (a, b) { return rank(a.r.sec) - rank(b.r.sec) || (a.r.sec < b.r.sec ? -1 : a.r.sec > b.r.sec ? 1 : 0) || a.i - b.i; })
+      .map(function (x) { return x.r; });
+  }
 
   /* Resolve any bar item uid ('model:...', 'node:...', 'tool:...', 'tpl:...') into a unified renderable & executable
      item. `loose` (a power tool dragged in from Settings) skips the "only where it applies" filter. A tool the
@@ -11904,6 +12789,26 @@
         cls: t.cls || '',
         stayOpen: !!t.stayOpen,
         run: t.fn
+      };
+    }
+
+    if (u.indexOf('cmd:') === 0) {
+      var cId = u.slice(4), cmd = hbCmdGet(cId), ci = cmd ? hbCmdInfo(cmd) : null;
+      var gone = ci ? '' : 'not in this ComfyUI';
+      var cName = ci ? ci.short : hbCmdGuess(cId);
+      return {
+        uid: u,
+        kind: 'cmd',
+        id: cId,
+        off: gone,
+        on: !!(ci && ci.on),
+        label: customLbl || cName,
+        title: (ci ? ci.long + (ci.tip ? ' · ' + ci.tip : '') : cName + ' · ' + gone) + ' · ComfyUI command' + (ci && ci.on ? ' · on' : ''),
+        icon: 'cmd',
+        cIcon: ci ? ci.icon : '',
+        kbd: '',
+        cls: ci && ci.on ? 'shb-cmd-on' : '',
+        run: function () { hbCmdRun(cId, node); }
       };
     }
 
@@ -12252,7 +13157,7 @@
     return k.length <= 1 ? k.toUpperCase() : k.charAt(0).toUpperCase() + k.slice(1);
   }
 
-  var HB_KEY_BUILTIN = { f: 'opens Search', n: 'opens the image / video kit', a: 'opens Models & APIs', u: 'opens Subgraphs', '+': 'opens the + menu',
+  var HB_KEY_BUILTIN = { f: 'opens Search', n: 'opens the image / video kit', a: 'opens Models & APIs', u: 'opens Subgraphs', o: 'opens ComfyUI Commands', '+': 'opens the + menu',
     '=': 'opens the + menu', p: 'steps the seed mode', l: 'adds a label', f2: 'renames the node', r: 'adds a reroute', s: 'adds a Set bus',
     g: 'groups the selection', v: 'is Load in Canvas', t: 'adds a preview', b: 'bypasses the node', m: 'mutes the node', k: 'bypasses every API node',
     z: 'opens the Magnifier', '.': 'frames the selection', w: 'swaps two nodes', x: 'is Save as Button', c: 'runs the first button of the context bar' };
@@ -12876,7 +13781,7 @@
     if (ownKey && numKey) numKey = ownKey;
     var kbdStr = numKey ? String(numKey) : (ownKey || item.kbd || '');
     var isTpl = item.kind === 'template';
-    var isPin = (barName === 'bot' && item.kind !== 'tool') || isTpl;
+    var isPin = (barName === 'bot' && !hbActKind(item.kind)) || isTpl;
     var btnCls = 'shb-btn ' + (barName === 'add' ? 'shb-fav' : (isPin ? 'shb-pin' : (barName === 'bot' ? 'shb-act' : 'shb-tool'))) + (isTpl ? ' shb-tpl' : '');
     if (barName === 'tools' && /^(cropedit|paintedit|boxedit|lupa)$/.test(item.id)) btnCls += ' shb-btn-primary';
     if (item.id === 'apibypass') btnCls += ' shb-danger';
@@ -12891,11 +13796,11 @@
        Not in a group's list, which reads as a list, and not where the name says what a press will do (Seed: fixed,
        a Get's bus, a crop ratio). Saved buttons, groups and nodes share one icon each, so they keep their name;
        a node with an icon of its own (Preview Mask) goes by its icon like a tool */
-    var iconOnly = !!S.hbIconsOnly && isLead && (item.kind === 'tool' || item.ownIcon) && !grpId && !/^(seedtoggle$|get_|ar_)/.test(item.id);
+    var iconOnly = !!S.hbIconsOnly && isLead && (hbActKind(item.kind) || item.ownIcon) && !grpId && (item.kind === 'cmd' || !/^(seedtoggle$|get_|ar_)/.test(item.id));
     if (iconOnly) btnCls += ' shb-ionly';
     var lead = numKey ? '<span class="shb-num">' + esc(kbdStr) + '</span>'
       : (isTpl ? tplIcoHTML(item.uid, hbLeadSz())
-        : (isPin ? '<i class="shb-pin-dot"></i>' : ico(item.icon || 'plus', hbLeadSz())));
+        : (isPin ? '<i class="shb-pin-dot"></i>' : hbItemIco(item, hbLeadSz())));
     var hint = isTpl ? 'Drag onto the canvas to drop it there · Hold to edit'
       : (isPin ? 'Drag out of the bar to unpin · Hold to edit' : 'Hold to edit · Drag out of the bar to remove');
     var tint = barTintAttrs(item.uid);
@@ -12932,6 +13837,7 @@
           '<button type="button" data-hb-drawer-tab="tools" style="flex:1;justify-content:center"' + (d === 'tools' ? ' class="shb-on"' : '') + '>Tools</button>' +
           '<button type="button" data-hb-drawer-tab="models" style="flex:1;justify-content:center"' + (d === 'models' ? ' class="shb-on"' : '') + '>Models</button>' +
           '<button type="button" data-hb-drawer-tab="subs" style="flex:1;justify-content:center"' + (d === 'subs' ? ' class="shb-on"' : '') + '>Subgraphs</button>' +
+          '<button type="button" data-hb-drawer-tab="cmds" style="flex:1;justify-content:center" title="ComfyUI\'s own commands (O)"' + (d === 'cmds' ? ' class="shb-on"' : '') + '>ComfyUI</button>' +
         '</span>' +
         '<div class="shb-drawer-hint">Drag onto any bar or the + to pin · Click to add</div>' +
       '</div>';
@@ -13019,6 +13925,35 @@
               '</span>' +
             '</button>';
           }).join('') : '<div style="padding:10px;color:#888888">No matching models found</div>') +
+        '</div>' +
+      '</div>';
+    }
+
+    if (d === 'cmds') {
+      /* ComfyUI's own commands, by what they do, each with ComfyUI's icon: a click runs it, a drag puts it on a bar */
+      var cl = hbCmdList(q), lastSec = '';
+      return '<div class="shb-drawer">' +
+        '<div class="shb-card-hd"><span>ComfyUI Commands</span><span>' + (cl ? cl.length : 0) + '</span></div>' +
+        drawerTabsHTML +
+        '<input class="shb-search" data-hb-q value="' + esc(HB.q) + '" placeholder="Filter ComfyUI commands…">' +
+        '<div class="shb-list">' +
+          (cl && cl.length ? cl.map(function (r) {
+            var head = '';
+            if (!q && r.sec !== lastSec) {
+              head = (lastSec ? '<div class="shb-sep shb-cmd-keep"></div>' : '') + '<div class="shb-drawer-sec shb-cmd-keep">' + esc(r.sec) + '</div>';
+              lastSec = r.sec;
+            }
+            var inBar = allPinned.indexOf(r.uid) >= 0;
+            return head + '<button type="button" class="shb-btn shb-btn-row shb-cmd-keep" data-hb-run="' + esc(r.uid) + '" data-drawer-uid="' + esc(r.uid) + '" title="' +
+                esc(r.long + (r.tip ? ' · ' + r.tip : '') + (r.combo ? ' · ' + r.combo + ' in ComfyUI' : '') + ' · Drag to any bar to pin · Click to run') + '" style="cursor:grab">' +
+              '<span style="display:inline-flex;align-items:center;gap:8px;min-width:0">' + hbCmdIco(r.icon, 15) +
+                '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(r.long) + '</span></span>' +
+              '<span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">' +
+                (r.on ? '<span class="shb-cmd-st">on</span>' : '') +
+                (inBar ? '<span class="shb-inbar">✓</span>' : '') +
+              '</span>' +
+            '</button>';
+          }).join('') : '<div style="padding:10px;color:#888888">' + (!cl ? 'This ComfyUI lists no commands' : 'No command matches “' + esc(HB.q) + '”') + '</div>') +
         '</div>' +
       '</div>';
     }
@@ -13387,7 +14322,7 @@
      place the button would keep, so the line is never drawn there */
   function hbBotClamp(slot, box, before) {
     if (!box || box.getAttribute('data-hb-bar') !== 'bot' || !box.classList.contains('shb-bar-items')) return before;
-    var isTool = (slot.getAttribute('data-hb-uid') || '').indexOf('tool:') === 0;
+    var isTool = hbActUid(slot.getAttribute('data-hb-uid'));
     var kids = Array.prototype.filter.call(box.children, function (k) { return k !== slot; });
     var bi = before ? kids.indexOf(before) : kids.length;
     if (bi < 0) bi = kids.length;
@@ -13396,7 +14331,7 @@
       if (k.classList.contains('shb-vsep')) { sep = i; return; }
       var u = k.getAttribute && k.getAttribute('data-hb-uid');
       if (!u) return;
-      if (u.indexOf('tool:') === 0) lastTool = i;
+      if (hbActUid(u)) lastTool = i;
       else if (i < firstPin) firstPin = i;
     });
     if (isTool) {
@@ -14933,7 +15868,8 @@
     search: { icon: 'search', label: 'All Nodes', short: 'All Nodes', key: 'F' },
     tools: { icon: 'crop', label: 'Image / Video Kit', short: 'Kit', key: 'N' },
     models: { icon: 'star', label: 'Models & APIs', short: 'Models', key: 'A' },
-    subs: { icon: 'subgraph', label: 'Subgraphs', short: 'Subgraphs', key: 'U' }
+    subs: { icon: 'subgraph', label: 'Subgraphs', short: 'Subgraphs', key: 'U' },
+    cmds: { icon: 'cmd', label: 'ComfyUI Commands', short: 'ComfyUI', key: 'O' }
   };
 
   function hbDockCat() {
@@ -15074,11 +16010,11 @@
 
     /* BOTTOM ZONE: action bar (actions, then pinned nodes, then the drop gap) + the standalone "+"
        with its category dial beside it; and under them, in edit mode only, the edit bar */
-    var actItems = botItems.filter(function (it) { return it.kind === 'tool'; });
-    var pinItems = botItems.filter(function (it) { return it.kind !== 'tool'; });
+    var actItems = botItems.filter(function (it) { return hbActKind(it.kind); });
+    var pinItems = botItems.filter(function (it) { return !hbActKind(it.kind); });
     var dialHTML = '<div class="shb-dial"><div class="shb-dial-in">' +
       '<div class="shb-dial-hd">' + (fl ? 'Add & Customize' : 'add') + '</div>' +
-      rowsHTML(['search', 'tools', 'models', 'subs'].map(function (c) {
+      rowsHTML(['search', 'tools', 'models', 'subs', 'cmds'].map(function (c) {
         var k = HB_CATS[c];
         return rowHTML('data-hb-dial="' + c + '"', k.icon, k.label, k.key, HB.drawer === c);
       })) +
@@ -15113,7 +16049,7 @@
     var catMenuHTML = HB.catMenu
       ? '<div class="shb-zone shb-zone-catmenu" data-zone="catmenu"><div class="shb-catmenu">' +
           '<div class="shb-dial-hd">' + (fl ? 'Dock shortcut' : 'dock shortcut') + '</div>' +
-          rowsHTML(['models', 'tools', 'subs', 'search', 'none'].map(function (c) {
+          rowsHTML(['models', 'tools', 'subs', 'search', 'cmds', 'none'].map(function (c) {
             var k = HB_CATS[c] || { icon: 'collapse', label: 'Hide shortcut' };
             return rowHTML('data-hb-catset="' + c + '"', k.icon, k.label, (c || 'none') === (dc || 'none') ? '✓' : '', (c || 'none') === (dc || 'none'));
           })) +
@@ -16144,7 +17080,7 @@
         y0: e.clientY,
         active: false,
         fired: false,
-        isPin: (wrap.getAttribute('data-hb-bar') === 'bot' && wUid.indexOf('tool:') !== 0) || wUid.indexOf('tpl:') === 0,
+        isPin: (wrap.getAttribute('data-hb-bar') === 'bot' && !hbActUid(wUid)) || wUid.indexOf('tpl:') === 0,
         timer: HB.editMode ? 0 : setTimeout(function () {
           if (!LP_DRAG || LP_DRAG.wrap !== wrap || !HB.el) return;
           LP_DRAG.timer = 0;
@@ -17202,7 +18138,13 @@
       for (var j = 0; j < ins.length; j++) if (ins[j] && ins[j].name === name) { slot = j; break; }
       if (slot < 0) { waiting++; return; }
       if (ins[slot].link != null) return;
-      try { a.node.connect(o.origin_slot, b.node, slot); } catch (e) {}
+      var nl = null;
+      try { nl = a.node.connect(o.origin_slot, b.node, slot); } catch (e) {}
+      /* a named link made again is a named one, with a name its (pasted) output holds */
+      if (nl && o.hidden === true) {
+        var g = getGraph();
+        nlSetPres(g, nl.id, { hidden: true, label: typeof o.label === 'string' ? nlHeld(g, a.node, o.origin_slot, o.label) : undefined });
+      }
     });
     tries = tries || 0;
     if (waiting && tries < 10) setTimeout(function () { mgRelink(data, made, tries + 1); }, 120);
@@ -17211,9 +18153,10 @@
   /* ---------------------------------------------------------------------
    * REPLICATE: the selection (a group and its label, a whole branch) copied as many times as you ask, stacked
    * under it or beside it. Each copy moves on one letter, A → B, C, D…, in its group titles, labels, Set / Get
-   * names and file names (Save Video, Save EXR, OCIO Read / Write, a "Crop_A_v" text…), a file picked from a
-   * list moves on when that file is there (jacket_A.png → jacket_B.png), and the wires coming in from outside
-   * stay plugged into the same nodes.
+   * names, named links (ComfyUI 1.62: the names its outputs hold and the labels of its links) and file names
+   * (Save Video, Save EXR, OCIO Read / Write, a "Crop_A_v" text…), a file picked from a list moves on when that
+   * file is there (jacket_A.png → jacket_B.png), and the wires coming in from outside stay plugged into the same
+   * nodes, but for a named link from outside, which goes to the output holding its moved name when there is one.
    * --------------------------------------------------------------------- */
   var REP_GROUP_HUES = ['#b8912f', '#b86a2f', '#a83a32', '#a8326e', '#8a32a8', '#5e3ab0', '#3260a8', '#2f8a8a', '#3a8a3f', '#8a8a2f'];
   var REP_LABEL_HUES = ['#f5b400', '#ff7a00', '#e01b1b', '#d6186b', '#b100f5', '#6a1bf5', '#2d6cf5', '#14a3a3', '#2fa84f', '#a8a814'];
@@ -17265,14 +18208,33 @@
 
   /* Every name in the selection a copy could move on */
   function repSpots(items) {
-    var spots = [], setsInside = {};
-    items.forEach(function (it) { if (isGraphNode(it) && isSetNode(it)) setsInside[setGetName(it)] = 1; });
+    var spots = [], setsInside = {}, g = getGraph(), inside = {}, getIn = {};
+    items.forEach(function (it) {
+      if (!isGraphNode(it)) return;
+      inside[String(it.id)] = 1;
+      if (isSetNode(it)) setsInside[setGetName(it)] = 1;
+    });
     items.forEach(function (it) {
       if (repIsGroup(it)) {
         if (it.title) spots.push({ kind: 'group', src: it, text: String(it.title), where: 'Group' });
         return;
       }
       if (!isGraphNode(it)) return;
+      /* named links (ComfyUI 1.62): the names the node's outputs hold, which its copies' named links show, and
+         the names of named links coming in from outside, which a copy follows to the output holding the moved
+         name, the way a Get follows a Set */
+      (it.outputs || []).forEach(function (o, slot) {
+        nlOutNames(g, it, slot).forEach(function (x) {
+          spots.push({ kind: 'oname', src: it, slot: slot, text: x.label, where: 'Named link' });
+        });
+      });
+      (it.inputs || []).forEach(function (inp) {
+        var l = inp && inp.link != null ? linkById(g, inp.link) : null;
+        var lb = l && !inside[String(l.origin_id)] ? nlLabel(nlPres(g, l.id)) : '';
+        if (!lb || getIn[lb]) return;
+        getIn[lb] = 1;
+        spots.push({ kind: 'nlget', src: it, text: lb, where: 'Named link in' });
+      });
       var nm = String(it.title || it.type || '');
       if (isSetNode(it) || isGetNode(it)) {
         var v = setGetName(it);
@@ -17323,6 +18285,29 @@
     return t;
   }
 
+  /* The copy k is pasted from: the block as copied, with the names its outputs hold moved on, and the named links
+     inside it that show them (named links, ComfyUI 1.62). The paste keeps a name no other output holds; one that
+     is taken comes back as name#1, as with ComfyUI's own paste */
+  function repNamedData(data, spots, on, L, k) {
+    var copy = JSON.parse(JSON.stringify(data));
+    spots.forEach(function (sp, i) {
+      var lOn = !!on[i + ':L'], nOn = !!on[i + ':N'];
+      if (sp.kind !== 'oname' || (!lOn && !nOn)) return;
+      var nt = repMove(sp.text, lOn, nOn, L, k), id = String(sp.src.id), key = nlOutKeys(sp.src)[sp.slot];
+      if (nt === sp.text) return;
+      (copy.nodes || []).forEach(function (n) {
+        var names = n && String(n.id) === id && n.properties && n.properties.outputNames;
+        var list = names && names[key];
+        if (!Array.isArray(list)) return;
+        list.forEach(function (x) { if (x && x.label === sp.text) { x.label = nt; x.name = nt; } });
+      });
+      (copy.links || []).forEach(function (l) {
+        if (l && !Array.isArray(l) && String(l.origin_id) === id && +l.origin_slot === +sp.slot && l.label === sp.text) l.label = nt;
+      });
+    });
+    return copy;
+  }
+
   /* The block's box in graph units: its nodes (title bars included) and its groups */
   function repBox(items) {
     var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -17357,7 +18342,8 @@
         var l = inp && inp.link != null ? linkById(g, inp.link) : null;
         if (!l || ids[l.origin_id]) return;
         var from = g.getNodeById ? g.getNodeById(l.origin_id) : null;
-        if (from) outer.push({ src: String(n.id), input: inp.name, from: from, slot: l.origin_slot });
+        /* a named link from outside comes into the copy as one too */
+        if (from) outer.push({ src: String(n.id), input: inp.name, from: from, slot: l.origin_slot, type: l.type, pres: nlPres(g, l.id) });
       });
     });
     /* the paste puts the block's top-left corner (nodes and groups) on the position it is given */
@@ -17370,7 +18356,7 @@
       : { x: box.x, y: box.y + box.h + GAP, w: box.w, h: count * (box.h + GAP) - GAP };
     /* the copies never land on other nodes: the whole stack slides on until it is clear */
     var extra = hbFreeShift(g, all, nodes, right ? 0 : 1);
-    var t0 = Date.now(), plugs = [], made = [], missing = [], letters = [];
+    var t0 = Date.now(), plugs = [], made = [], missing = [], nlMissing = [], letters = [];
     try { if (c.emitBeforeChange) c.emitBeforeChange(); } catch (e) {}
     try { if (g.beforeChange) g.beforeChange(); } catch (e) {}
     for (var k = 1; k <= count; k++) {
@@ -17378,7 +18364,7 @@
       letters.push(to);
       var dx = step[0] * k + (right ? extra : 0), dy = step[1] * k + (right ? 0 : extra);
       var res = null;
-      try { res = c._deserializeItems(JSON.parse(JSON.stringify(data)), { position: [ox + dx, oy + dy] }); } catch (e) {
+      try { res = c._deserializeItems(repNamedData(data, spots, on, L, k), { position: [ox + dx, oy + dy] }); } catch (e) {
         setStatus('error', 'Replicate: copy ' + to + ' failed: ' + msgOf(e));
         break;
       }
@@ -17404,7 +18390,8 @@
       });
       order.forEach(function (i) {
         var sp = spots[i], lOn = !!on[i + ':L'], nOn = !!on[i + ':N'];
-        if (!lOn && !nOn) return;
+        /* named links moved on before the paste (repNamedData) and with the wires from outside */
+        if ((!lOn && !nOn) || sp.kind === 'oname' || sp.kind === 'nlget') return;
         var nt = repMove(sp.text, lOn, nOn, L, k);
         if (nt === sp.text) return;
         if (sp.kind === 'group') { var cgp = gOf(sp.src); if (cgp) cgp.title = nt; return; }
@@ -17439,14 +18426,29 @@
         cg.forEach(function (gr) { gr.color = REP_GROUP_HUES[hue]; });
         cn.forEach(function (n) { if (labelIsRg(n)) { n.properties = n.properties || {}; n.properties.backgroundColor = REP_LABEL_HUES[hue]; } });
       }
-      outer.forEach(function (o) { if (byOld[o.src]) plugs.push({ node: byOld[o.src], input: o.input, from: o.from, slot: o.slot }); });
+      outer.forEach(function (o) {
+        if (!byOld[o.src]) return;
+        var p = { node: byOld[o.src], input: o.input, from: o.from, slot: o.slot, pres: o.pres };
+        /* a named link from outside whose name moves on comes from the output that holds the moved name, as a
+           Get follows a Set; with no such output it stays on the same one */
+        var lb = nlLabel(o.pres), si = -1;
+        spots.forEach(function (sp, i) { if (si < 0 && sp.kind === 'nlget' && sp.text === lb) si = i; });
+        if (lb && si >= 0 && (on[si + ':L'] || on[si + ':N'])) {
+          var nt = repMove(lb, !!on[si + ':L'], !!on[si + ':N'], L, k);
+          var h = nt !== lb ? nlHolder(g, nt, o.type) : null;
+          if (h) { p.from = h.node; p.slot = h.slot; p.pres = { hidden: true, label: nt }; }
+          else if (nt !== lb && nlMissing.indexOf(nt) < 0) nlMissing.push(nt);
+        }
+        plugs.push(p);
+      });
       made = made.concat(cn);
     }
     try { g.setDirtyCanvas(true, true); } catch (e) {}
     var first = letters[0], last = letters[letters.length - 1];
     setStatus(made.length ? 'ok' : 'error', made.length
       ? '⧉ Replicated ' + L + ' → ' + (first === last ? first : first + '…' + last) + ' (' + letters.length + (letters.length === 1 ? ' copy, ' : ' copies, ') + made.length + ' nodes)' +
-        (missing.length ? ' · no Set named ' + missing.join(', ') + ': those Gets kept their name' : '')
+        (missing.length ? ' · no Set named ' + missing.join(', ') + ': those Gets kept their name' : '') +
+        (nlMissing.length ? ' · no output named ' + nlMissing.join(', ') + ': those named links kept their name' : '')
       : 'Replicate: nothing was copied');
     /* wires from outside go into the same inputs; an input a node grows after the paste gets a few tries, and the
        whole thing is one step for Ctrl+Z once the late wires are in */
@@ -17456,7 +18458,11 @@
         var ins = p.node.inputs || [], idx = -1;
         for (var i = 0; i < ins.length; i++) if (ins[i] && ins[i].name === p.input) { idx = i; break; }
         if (idx < 0) { left.push(p); return; }
-        if (ins[idx].link == null) { try { p.from.connect(p.slot, p.node, idx); } catch (e) {} }
+        if (ins[idx].link == null) {
+          var nl = null;
+          try { nl = p.from.connect(p.slot, p.node, idx); } catch (e) {}
+          if (nl && nlLabel(p.pres)) nlSetPres(g, nl.id, { hidden: true, label: nlHeld(g, p.from, p.slot, nlLabel(p.pres)) });
+        }
       });
       plugs = left;
       if (plugs.length && tries < 12) { setTimeout(function () { plug(tries + 1); }, 120); return; }
@@ -18482,7 +19488,7 @@
     try {
       if (bar === 'add') return items.map(function (it, i) { return renderBarItemHTML(it, 'add', i < 9 ? i + 1 : 0); }).join('');
       if (bar === 'tools') return items.map(function (it) { return renderBarItemHTML(it, 'tools', 0); }).join('');
-      var acts = items.filter(function (it) { return it.kind === 'tool'; }), pins = items.filter(function (it) { return it.kind !== 'tool'; });
+      var acts = items.filter(function (it) { return hbActKind(it.kind); }), pins = items.filter(function (it) { return !hbActKind(it.kind); });
       return acts.map(function (it) { return renderBarItemHTML(it, 'bot', 0); }).join('') +
         (acts.length && pins.length ? '<span class="shb-vsep"></span>' : '') +
         pins.map(function (it) { return renderBarItemHTML(it, 'bot', 0); }).join('');
@@ -18529,6 +19535,12 @@
     if (!c) return;
     if (!S[k] || typeof S[k] !== 'object') S[k] = {};
     S[k][c.key] = list;
+  }
+
+  /* a command's own icon in the editor (Hotbox's ⌘ where ComfyUI has no such command) */
+  function brwCmdIco(uid, size) {
+    var c = hbCmdGet(String(uid).slice(4));
+    return hbCmdIco(c ? hbCmdInfo(c).icon : '', size);
   }
 
   function brwPillTint(uid) {
@@ -18717,9 +19729,9 @@
     if (BRW.bar === 'bot' && /^tpl:/.test(uid)) return;
     var name = hbUidLabel(uid), bar = BRW.bar;
     /* in the bottom bar the tools keep the start: what is not a tool goes no nearer than the first pin */
-    if (bar === 'bot' && !/^tool:/.test(uid) && before && /^tool:/.test(before)) {
+    if (bar === 'bot' && !hbActUid(uid) && before && hbActUid(before)) {
       before = '';
-      list.forEach(function (u) { if (!before && !/^tool:/.test(u)) before = u; });
+      list.forEach(function (u) { if (!before && !hbActUid(u)) before = u; });
     }
     brwCommit('baradd', 'putting "' + name + '" on the bar', function () {
       var to = before ? list.indexOf(before) : -1;
@@ -19075,14 +20087,17 @@
   function brwMatch(uid, q) {
     if (!q) return true;
     var tp = /^tpl:/.test(uid) ? tplById(uid.slice(4)) : null;
-    return (hbUidLabel(uid) + ' ' + brwNodeNames(tp).join(' ')).toLowerCase().indexOf(q) >= 0;
+    var more = '';
+    /* a command answers to its whole label and its id too */
+    if (/^cmd:/.test(uid)) { var cc = hbCmdGet(uid.slice(4)); more = ' ' + uid.slice(4) + (cc ? ' ' + hbCmdInfo(cc).long : ''); }
+    return (hbUidLabel(uid) + ' ' + brwNodeNames(tp).join(' ') + more).toLowerCase().indexOf(q) >= 0;
   }
 
   function brwCardHTML(uid, lane, q) {
     var tp = /^tpl:/.test(uid) ? tplById(uid.slice(4)) : null;
     var sub = tp ? brwNodeNames(tp).slice(0, 3).join(' · ')
-      : (/^tool:/.test(uid) ? 'Hotbox tool' : (/^model:/.test(uid) ? 'Model' : 'Node'));
-    var icon = tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 13) : (hbGlyphOf(uid) || '✦')) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 13);
+      : (/^tool:/.test(uid) ? 'Hotbox tool' : (/^cmd:/.test(uid) ? 'ComfyUI command' : (/^model:/.test(uid) ? 'Model' : 'Node')));
+    var icon = tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 13) : (hbGlyphOf(uid) || '✦')) : (/^cmd:/.test(uid) ? brwCmdIco(uid, 13) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 13));
     var key = hbKeyName(hbKeyFor(uid));
     var on = BRW.sel && BRW.sel.id === uid;
     return '<div class="shb-bed-card' + (on ? ' shb-on' : '') + (brwMatch(uid, q) ? '' : ' shb-dim') + '" data-bed-card="' + esc(uid) + '" data-bed-lane="' + esc(lane) + '" style="--shb-tint:' + esc(brwTint(uid)) + '">' +
@@ -19119,7 +20134,7 @@
               (bar === 'bot' && it.kind === 'tool' ? ' · in the hotbox it shows where it applies' : '')) + '">' +
             renderBarItemHTML(it, bar, bar === 'add' && num <= 9 ? num : 0) + rm + '</span>';
         }
-        if (bar === 'bot' && it && it.kind !== 'tool') pins += html;
+        if (bar === 'bot' && it && !hbActKind(it.kind)) pins += html;
         else acts += html;
       });
     } catch (e) {}
@@ -19139,11 +20154,16 @@
     var ptl = ptAll();
     var pts = ptl.filter(function (pt) { return hbToolOn(pt.uid.slice(5)); }).map(function (pt) { return pt.uid; });
     if (pts.length) tabs.push({ id: 'pt', label: 'Power tools', n: pts.filter(function (u) { return have.indexOf(u) >= 0; }).length + ' of ' + pts.length });
+    /* ComfyUI's own commands, on any bar */
+    var cmdU = [];
+    try { cmdU = (hbCmdList('') || []).map(function (r) { return r.uid; }); } catch (e) { cmdU = []; }
+    if (cmdU.length) tabs.push({ id: 'cmds', label: 'ComfyUI', n: cmdU.length });
     var found = [];
     if (q) {
       ptl.forEach(function (pt) {
         if (hbToolOn(pt.uid.slice(5)) && (pt.name + ' ' + pt.desc + ' ' + pt.keys).toLowerCase().indexOf(q) >= 0) found.push(pt.uid);
       });
+      try { (hbCmdList(q) || []).slice(0, 16).forEach(function (r) { if (found.indexOf(r.uid) < 0) found.push(r.uid); }); } catch (e) {}
       var hit = null;
       try { hit = brwMore(q); } catch (e) { hit = null; }
       if (hit) hit.uids.forEach(function (u) { if (found.indexOf(u) < 0) found.push(u); });
@@ -19151,7 +20171,7 @@
     }
     var want = (q && BRW.addFound !== false) ? 'found' : (BRW.addTab[bar] || '');
     var cur = tabs.filter(function (t) { return t.id === want; })[0] || tabs[0] || null;
-    var uids = !cur ? [] : (cur.id === 'found' ? found : (cur.id === 'pt' ? pts : more.uids));
+    var uids = !cur ? [] : (cur.id === 'found' ? found : (cur.id === 'pt' ? pts : (cur.id === 'cmds' ? cmdU : more.uids)));
     /* a name typed narrows the tab in view too */
     if (q && cur && cur.id !== 'found') uids = uids.filter(function (u) { return found.indexOf(u) >= 0 || brwMatch(u, q); });
     return { tabs: tabs, cur: cur ? cur.id : '', uids: uids, have: have, q: q };
@@ -19161,11 +20181,11 @@
     var it = null;
     try { it = resolveBarItem(u, null, true, BRW.bar); } catch (e) { it = null; }
     if (!it) return '';
-    var word = { model: 'Model', node: 'Node', tool: 'Hotbox tool', template: 'Saved button', group: 'Group' };
+    var word = { model: 'Model', node: 'Node', tool: 'Hotbox tool', cmd: 'ComfyUI command', template: 'Saved button', group: 'Group' };
     return '<span class="shb-bed-chip' + (on ? ' shb-on' : '') + '" data-bed-chip="' + esc(u) + '" ' + (on ? 'data-bed-rm' : 'data-bed-add') + '="' + esc(u) + '"' +
-      ' title="' + esc(it.label + (it.kind === 'tool' && it.kbd ? ' (' + it.kbd + ')' : '') + ' · ' + (word[it.kind] || 'Button') + ' · ' +
+      ' title="' + esc((it.kind === 'cmd' ? it.title.replace(/ · ComfyUI command/, '') : it.label + (it.kind === 'tool' && it.kbd ? ' (' + it.kbd + ')' : '')) + ' · ' + (word[it.kind] || 'Button') + ' · ' +
         (on ? 'on this bar: click to take it off' : 'click to put it on this bar, or drag it to a place on it')) + '">' +
-      (it.kind === 'tool' ? ico(it.icon || 'tools', 13) : '<i style="background:' + esc(brwPillTint(u)) + '"></i>') +
+      (it.kind === 'tool' ? ico(it.icon || 'tools', 13) : (it.kind === 'cmd' ? hbItemIco(it, 13) : '<i style="background:' + esc(brwPillTint(u)) + '"></i>')) +
       '<span>' + esc(it.label) + '</span><u>' + (on ? '✓' : '+') + '</u></span>';
   }
 
@@ -19308,7 +20328,7 @@
       var where = brwWhere(uid), curCtx = brwCtx();
       return '<div class="shb-bed-ibody" style="--shb-tint:' + esc(brwTint(uid)) + '">' +
         '<div class="shb-bed-f"><div class="shb-bed-cap">Button' + (tp && tp.lib ? ' <small>from ' + esc(tp.libLabel || 'a shared library') + (tp.canDelete ? '' : ' · read-only') + '</small>' : '') + '</div>' +
-          '<div class="shb-bed-name"><span class="shb-bed-ico">' + (tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 14) : glyph) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 14)) + '</span>' +
+          '<div class="shb-bed-name"><span class="shb-bed-ico">' + (tp ? (hbIconOf(uid) ? ico(hbIconOf(uid), 14) : glyph) : (/^cmd:/.test(uid) ? brwCmdIco(uid, 14) : ico(/^tool:/.test(uid) ? 'tools' : 'plus', 14))) + '</span>' +
             '<input type="text" data-bed-name spellcheck="false" value="' + esc(hbUidLabel(uid)) + '"></div></div>' +
         '<div class="shb-bed-f"><div class="shb-bed-lab"><span>Color</span></div>' + brwSwatchesHTML(uid) + '</div>' +
         (tp ? '<div class="shb-bed-f"><div class="shb-bed-lab"><span>Icon</span></div>' + hbGiconsHTML(hbGiconOn(uid), 'data-bed-icon') + '</div>' : '') +
@@ -19497,10 +20517,10 @@
     /* in the bottom bar the tools keep the start: a tool goes no further than the last of them, and what is
        pinned no nearer than the first pin */
     if (BRW.bar !== 'add' && BRW.bar !== 'tools') {
-      var isT = /^tool:/.test(uid), firstPin = '';
-      bar.forEach(function (u) { if (!firstPin && u !== uid && !/^tool:/.test(u)) firstPin = u; });
-      if (isT && (!before || !/^tool:/.test(before))) before = firstPin;
-      else if (!isT && before && /^tool:/.test(before)) before = firstPin;
+      var isT = hbActUid(uid), firstPin = '';
+      bar.forEach(function (u) { if (!firstPin && u !== uid && !hbActUid(u)) firstPin = u; });
+      if (isT && (!before || !hbActUid(before))) before = firstPin;
+      else if (!isT && before && hbActUid(before)) before = firstPin;
       if (before === uid || (before || '') === (bar[at + 1] || '')) return;
     }
     brwCommit('order', 'moving "' + hbUidLabel(uid) + '" along the bar', function () {
@@ -21182,7 +22202,7 @@
    * page picks groups and saved buttons, packs them as plain JSON, and another Hotbox adds the pack to what it
    * has, as its next version. Hotbox knows nothing of who carries the pack, or how
    * --------------------------------------------------------------------- */
-  var HB_VERSION = '1.2.19';
+  var HB_VERSION = '1.2.20';
 
   function hbShareable() {
     function colorOf(uid) { return (S.customColors && S.customColors[uid]) || ''; }
@@ -21846,14 +22866,25 @@
     { uid: 'tool:xprompt', icon: 'prompt', name: 'Extract Prompt', keys: 'click', desc: 'The prompt that made a picture or a clip, as text nodes beside it',
       tip: 'On a node showing a picture or a clip (Load Image, Preview / Save Image, Load Video, Save Video), or an OCIO Read of EXR frames: reads the prompt that made it, from the same metadata as Get Workflow, and puts it beside the node as String (Multiline) nodes you can wire into any prompt: Positive in green, Negative in red, each titled with the sampler or API node it went into (a Seedream, a Nano Banana, a KSampler inside a subgraph). Text that came from string nodes (a String, a concatenation, a switch) is put back together; several samplers give one set each. Of a workflow with several saves, only what made this file counts. A prompt an LLM wrote at run time is not in the file, and the node says so. A PNG from A1111 or Forge gives its parameters\' prompt; a file with no prompt says why. One Ctrl+Z takes a press back.' },
     { uid: 'tool:replicate', icon: 'copy', name: 'Replicate', keys: 'A → B, C…', desc: 'Copies of the selection, each with its own letter',
-      tip: 'Select a group (with its label) or any nodes and choose how many copies: they stack below or to the right, and each one moves the letter on (A → B, C, D…) in its group titles, labels, Set / Get names, texts and file names (Save Video, Save EXR, OCIO Read / Write, Crop_A_v → Crop_B_v). A file picked from a list moves on when that file is there (jacket_A.png → jacket_B.png). Every name that moves is listed first and can be switched off; numbers (IMAGE_1 → IMAGE_2) can be switched on. Wires coming in from outside stay plugged into the same nodes, and one Ctrl+Z takes all the copies back.' },
+      tip: 'Select a group (with its label) or any nodes and choose how many copies: they stack below or to the right, and each one moves the letter on (A → B, C, D…) in its group titles, labels, Set / Get names, named links, texts and file names (Save Video, Save EXR, OCIO Read / Write, Crop_A_v → Crop_B_v). A file picked from a list moves on when that file is there (jacket_A.png → jacket_B.png). Every name that moves is listed first and can be switched off; numbers (IMAGE_1 → IMAGE_2) can be switched on. Wires coming in from outside stay plugged into the same nodes, and one Ctrl+Z takes all the copies back.' },
     { uid: 'tool:hold', icon: 'hold', name: '8n+1 Hold', keys: 'OCIO Read', desc: 'Pad a sequence to 8n+1 frames by holding its last frame, for LTX and Seedance',
-      tip: 'On the selected OCIO Reads of a sequence (or the one under the hotbox): end_frame goes up to the next 8n+1 (9, 17, 25… 49, 57…) and edge_mode to hold, so the last real frame repeats, as video models such as LTX and Seedance want. The title the Build wrote follows ([57 f 1001-1057 (50 + 7 held) @ 24 fps = 2.38 s]) and the real end stays on the node, so the studio panel\'s 8n+1 chip reads the hold as its own. Under an LTX subgraph the OCIO Writes write only the real frames (a Write set to another last frame stays as it is) and its Frame Range Limit takes the new count; under a Seedance the Writes are left alone, and no hold goes past the reference video it takes (15 s; 30 s on 2.5). A movie cannot hold, and a count that is 8n+1 already is left as it is. Pressed on Reads that hold, it puts them back to their real frames. One Ctrl+Z takes a press back. It leads the context bar of an OCIO Read of a sequence.' }
+      tip: 'On the selected OCIO Reads of a sequence (or the one under the hotbox): end_frame goes up to the next 8n+1 (9, 17, 25… 49, 57…) and edge_mode to hold, so the last real frame repeats, as video models such as LTX and Seedance want. The title the Build wrote follows ([57 f 1001-1057 (50 + 7 held) @ 24 fps = 2.38 s]) and the real end stays on the node, so the studio panel\'s 8n+1 chip reads the hold as its own. Under an LTX subgraph the OCIO Writes write only the real frames (a Write set to another last frame stays as it is) and its Frame Range Limit takes the new count; under a Seedance the Writes are left alone, and no hold goes past the reference video it takes (15 s; 30 s on 2.5). A movie cannot hold, and a count that is 8n+1 already is left as it is. Pressed on Reads that hold, it puts them back to their real frames. One Ctrl+Z takes a press back. It leads the context bar of an OCIO Read of a sequence.' },
+    { uid: 'tool:nlinks', icon: 'namedLink', name: 'Named Links', keys: 'click', desc: 'The wires out of the selection as named links: a name at each end, no wire across the canvas',
+      tip: 'ComfyUI\'s own named links (frontend 1.62 and newer), a Set / Get without the nodes: every wire out of the selected nodes, or out of the node under the hotbox, is hidden and shows its output\'s name at both ends. The names of one output stack; hovering one shows its wire, and a right-click on a stack renames all its links at once or shows them as wires again. The prompt sent to the server is the same as with the wires. Replicate moves the letter in these names (IMAGE_A → IMAGE_B) as it does in Set / Get names, so each copy\'s named links come from its own nodes; Swap Nodes, Get Workflow and Extract Prompt follow them. One Ctrl+Z takes a press back. On an older ComfyUI the tool is not there.' },
+    { uid: 'tool:walkup', icon: 'walkUp', name: 'Upstream', keys: '[ · ⇧[', desc: 'Walk up the wires to what feeds the node, a step a press, as in a Nuke tree',
+      tip: 'With the hotbox closed, [ walks from the selected node up a wire to the node that feeds it: that node is selected and the camera slides to it at the same zoom (out only when it does not fit), so [ again climbs one node higher. It takes the input of the kind the node puts out (a KSampler\'s latent_image), else the first wired one; Shift+[ takes the last step again by the next input of the node it left. ] right after [ goes back down the wire you came up (Shift+] down another wire), and . brings back your view from before the walk. It passes Reroutes, goes from a Get to what feeds its Set, walks named and hidden links like any wire, and comes out of a subgraph through its inputs; it stops on a subgraph node and never goes in. With the hotbox open (or on a bar) it walks from the node under the hotbox. The status line says where it went and through what. The same switch turns Downstream on and off.' },
+    { uid: 'tool:walkdown', icon: 'walkDown', name: 'Downstream', keys: '] · ⇧]', desc: 'Walk down the wires to what the node feeds, a step a press',
+      tip: 'With the hotbox closed, ] walks from the selected node down a wire to the node it feeds: that node is selected and the camera slides to it at the same zoom, so ] again goes one node lower. Of several, the first output comes first, then top to bottom; Shift+] takes the last step again to the next node fed by the one it left. [ right after ] goes back up the wire you came down (Shift+[ up another wire), and . brings back your view from before the walk. It passes Reroutes, goes from a Set to what each of its Gets feeds, walks named and hidden links like any wire, and comes out of a subgraph through its outputs; it stops on a subgraph node and never goes in. With the hotbox open (or on a bar) it walks from the node under the hotbox. The same switch turns Upstream on and off.' }
   ];
+
+  /* a tool this ComfyUI cannot run (Named Links before frontend 1.62) is not listed */
+  function ptAvail(pt) {
+    return !!pt && (pt.uid !== 'tool:nlinks' || nlCmdOn());
+  }
 
   /* the built-in ones and your own, as the button editor lists them */
   function ptAll() {
-    return POWER_TOOLS.concat(utList().map(function (t) {
+    return POWER_TOOLS.filter(ptAvail).concat(utList().map(function (t) {
       return { uid: utUid(t), icon: utIcon(t), name: t.name, keys: '', own: true,
         desc: t.when === 'added' ? 'Yours · after a button adds nodes' : 'Yours · when pressed', tip: '' };
     }));
@@ -21937,7 +22968,7 @@
 
   function ptbShown() {
     var q = String(PTB.q || '').trim().toLowerCase();
-    return POWER_TOOLS.filter(function (pt) {
+    return POWER_TOOLS.filter(ptAvail).filter(function (pt) {
       return !q || (pt.name + ' ' + pt.desc + ' ' + pt.keys + ' ' + pt.tip).toLowerCase().indexOf(q) >= 0;
     });
   }
@@ -22033,8 +23064,8 @@
     if (!bg) return;
     var shown = ptbShown();
     if (!shown.some(function (pt) { return pt.uid === PTB.sel; })) PTB.sel = shown.length ? shown[0].uid : '';
-    var nOn = POWER_TOOLS.filter(function (pt) { return ptbIsOn(pt.uid); }).length;
-    bg.querySelector('[data-ptb-sum]').textContent = POWER_TOOLS.length + ' tools · ' + nOn + ' on';
+    var avail = POWER_TOOLS.filter(ptAvail), nOn = avail.filter(function (pt) { return ptbIsOn(pt.uid); }).length;
+    bg.querySelector('[data-ptb-sum]').textContent = avail.length + ' tools · ' + nOn + ' on';
     var io = bg.querySelector('[data-ptb-act="icons"]');
     io.classList.toggle('shb-on', !!S.hbIconsOnly);
     io.setAttribute('aria-pressed', S.hbIconsOnly ? 'true' : 'false');
@@ -23124,7 +24155,7 @@
           HB.custKeys[kl]();
           return;
         }
-        var cardDrawer = { f: 'search', n: 'tools', a: 'models', u: 'subs' }[kl];
+        var cardDrawer = { f: 'search', n: 'tools', a: 'models', u: 'subs', o: 'cmds' }[kl];
         if (cardDrawer) {
           hbEat(e);
           hbTogglePlus(cardDrawer);
@@ -23218,6 +24249,23 @@
     e.preventDefault(); e.stopPropagation();
     if (e.repeat) return;
     actDotZoom();
+  }, true);
+
+  /* [ and ]: Upstream / Downstream, ⇧ for the next wire. Read by where the key is (e.code), so a layout that puts
+     another sign there walks the same. With the hotbox open they walk from the node under it */
+  listen(document, 'keydown', function (e) {
+    if (!S.useWalk || HB.binding || hbTyping()) return;
+    var k = e.code === 'BracketLeft' ? 'up' : (e.code === 'BracketRight' ? 'down' : '');
+    if (!k && !e.code) k = (e.key === '[' || e.key === '{') ? 'up' : ((e.key === ']' || e.key === '}') ? 'down' : '');
+    if (!k || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (LUPA.el || CE.el || PE.el || BX.el || LB.on) return;
+    if (HB.el && HB.editMode) return;
+    var node = HB.el ? HB.node : null;
+    if (!node && !selNodes().length && !hbNode()) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat) return;
+    if (HB.el) hbClose();
+    actWalk(node, k, e.shiftKey);
   }, true);
 
   /* L: Arrange the selection (Nuke's L). With the hotbox open, L is its Add Label row instead */
