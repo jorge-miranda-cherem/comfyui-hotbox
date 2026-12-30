@@ -99,6 +99,7 @@ Needs [KJNodes](https://github.com/kijai/ComfyUI-KJNodes) or Easy-Use (their Set
 2. On the Set node, **Paired Get** adds a Get on the same bus. Put it anywhere; no wire crosses the graph.
 3. On a Get node, the Context bar lists every bus in the workflow: click one to switch the Get to it.
 4. On the bare canvas, the left card lists a Get for every bus, dropped where you opened the hotbox.
+5. On ComfyUI 1.62 or newer you can skip the Set / Get nodes: point at a node (or select some) and press **Named Links** in the bottom bar. Its wires become ComfyUI's named links: the wire is hidden, and the output's name shows at both ends. Hover a name to see its wire; right-click it to rename, or to show the wire again. One <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the press back, and **Replicate** moves the letter in these names too (`plate_A` → `plate_B`).
 
 ## 9. Your library of saved buttons
 
