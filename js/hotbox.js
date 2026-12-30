@@ -226,7 +226,20 @@
         else S.customBotBar.push('tool:xprompt');
       }
     }
-    S.cfgRev = 10;
+    /* Named Links joins a saved bottom bar once, right after Zoom to Selection, unless it is on a bar already; it
+       shows over a node with plain wires out, and not at all on a ComfyUI without named links (before 1.62) */
+    if (rev < 11 && Array.isArray(S.customBotBar)) {
+      var nlOn = S.customBotBar.indexOf('tool:nlinks') >= 0;
+      Object.keys(S.customToolsBar && typeof S.customToolsBar === 'object' ? S.customToolsBar : {}).forEach(function (k) {
+        if (Array.isArray(S.customToolsBar[k]) && S.customToolsBar[k].indexOf('tool:nlinks') >= 0) nlOn = true;
+      });
+      if (!nlOn) {
+        var zAt = S.customBotBar.indexOf('tool:zoom');
+        if (zAt >= 0) S.customBotBar.splice(zAt + 1, 0, 'tool:nlinks');
+        else S.customBotBar.push('tool:nlinks');
+      }
+    }
+    S.cfgRev = 11;
     if (!S.customKeys || typeof S.customKeys !== 'object' || Array.isArray(S.customKeys)) S.customKeys = {};
     if (!S.customIcons || typeof S.customIcons !== 'object' || Array.isArray(S.customIcons)) S.customIcons = {};
     /* your own power tools (Settings → Power Tools → New power tool): what does not read as one is dropped */
@@ -839,8 +852,8 @@
   }
 
   /* The bottom bar's own buttons, in their order */
-  var BOT_DEFAULTS = ['tool:loadcanvas', 'tool:wf', 'tool:xprompt', 'tool:prev', 'tool:seedtoggle', 'tool:bypass', 'tool:zoom', 'tool:apibypass',
-    'tool:swappair', 'tool:magic', 'tool:render'];
+  var BOT_DEFAULTS = ['tool:loadcanvas', 'tool:wf', 'tool:xprompt', 'tool:prev', 'tool:seedtoggle', 'tool:bypass', 'tool:zoom', 'tool:nlinks',
+    'tool:apibypass', 'tool:swappair', 'tool:magic', 'tool:render'];
   /* set when an emptied bottom bar was mended: the shared library's buttons go back once the libraries load */
   var HB_LIB_FIX = false;
 
